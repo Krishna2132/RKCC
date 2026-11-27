@@ -37,6 +37,7 @@ public final class ActionRowButton extends Button {
 
         VBox textColumn = new VBox(2, titleLabel, subtitleLabel);
         textColumn.setAlignment(Pos.CENTER_LEFT);
+        textColumn.setMinWidth(0);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -55,6 +56,7 @@ public final class ActionRowButton extends Button {
             Label pendingBadge = new Label(
                 rightBadgeText != null && !rightBadgeText.isBlank() ? rightBadgeText : "Pending");
             pendingBadge.getStyleClass().add("pending-badge");
+            pendingBadge.setMinWidth(Region.USE_PREF_SIZE);
             row.getChildren().add(pendingBadge);
             setFocusTraversable(false);
         }

@@ -20,6 +20,8 @@
 
     -fx-background-color: -rkcc-bg-editor;
     -fx-text-fill: -rkcc-text-primary;
+    -fx-text-background-color: -rkcc-text-primary;
+    -fx-text-base-color: -rkcc-text-primary;
     -fx-font-family: "Segoe UI", "Inter", "System";
     -fx-font-size: 13px;
 }
@@ -111,7 +113,7 @@
 
 .welcome-container {
     -fx-background-color: -rkcc-bg-editor;
-    -fx-padding: 26 44 22 44;
+    -fx-padding: 24 28 20 28;
 }
 
 .welcome-hero {
@@ -374,6 +376,11 @@
     -fx-border-color: -rkcc-accent-secondary;
 }
 
+.primary-button .ikonli-font-icon {
+    -fx-icon-color: -rkcc-accent-secondary;
+    -fx-icon-size: 14px;
+}
+
 /* RichTextFX CodeArea styling */
 .studio-code-area {
     -fx-background-color: -rkcc-bg-editor;
@@ -407,8 +414,484 @@
     -fx-background-color: #161921;
 }
 
+.studio-code-area .search-match {
+    -rtfx-background-color: rgba(167, 139, 250, 0.24);
+}
+
+.studio-code-area .search-match-active {
+    -rtfx-background-color: rgba(196, 181, 253, 0.45);
+}
+
 .virtualized-scroll-pane {
     -fx-background-color: -rkcc-bg-editor;
+}
+
+/* Menu Bar & Menus */
+.studio-menu-bar {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.studio-menu-bar .menu {
+    -fx-background-color: transparent;
+    -fx-padding: 4 8 4 8;
+    -fx-background-radius: 3;
+}
+
+.studio-menu-bar .menu:hover,
+.studio-menu-bar .menu:showing {
+    -fx-background-color: -rkcc-bg-elevated;
+}
+
+.studio-menu-bar .menu .label {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12px;
+}
+
+.context-menu {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.menu-item {
+    -fx-background-color: transparent;
+    -fx-padding: 5 14 5 10;
+}
+
+.menu-item .label {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12px;
+}
+
+.menu-item:focused,
+.menu-item:hover {
+    -fx-background-color: -rkcc-selection;
+}
+
+.menu-item .accelerator-text {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11px;
+}
+
+.menu-item:disabled .label {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-opacity: 0.6;
+}
+
+.menu-icon {
+    -fx-icon-color: -rkcc-accent-secondary;
+    -fx-icon-size: 13px;
+}
+
+.separator-menu-item .line {
+    -fx-border-color: -rkcc-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+/* Activity Rail */
+.activity-rail {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: transparent -rkcc-border transparent transparent;
+    -fx-border-width: 0 1 0 0;
+    -fx-padding: 8 4 8 4;
+    -fx-min-width: 46px;
+    -fx-pref-width: 46px;
+}
+
+.activity-rail-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 2;
+    -fx-padding: 9 8 9 8;
+    -fx-min-width: 38px;
+    -fx-cursor: hand;
+}
+
+.activity-rail-button .ikonli-font-icon {
+    -fx-icon-color: -rkcc-text-secondary;
+    -fx-icon-size: 18px;
+}
+
+.activity-rail-button:hover .ikonli-font-icon {
+    -fx-icon-color: -rkcc-text-primary;
+}
+
+.activity-rail-button-active {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-border-color: transparent transparent transparent -rkcc-accent-primary;
+    -fx-border-width: 0 0 0 2;
+}
+
+.activity-rail-button-active .ikonli-font-icon {
+    -fx-icon-color: -rkcc-accent-secondary;
+}
+
+/* Split Pane & Sidebar */
+.studio-split-pane {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-padding: 0;
+}
+
+.studio-split-pane > .split-pane-divider {
+    -fx-background-color: -rkcc-border;
+    -fx-padding: 0 1 0 0;
+}
+
+.sidebar-pane {
+    -fx-background-color: -rkcc-bg-sidebar;
+}
+
+.sidebar-header {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: transparent transparent -rkcc-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 8 10 8 14;
+}
+
+.sidebar-header-title {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11px;
+    -fx-font-weight: 700;
+}
+
+.sidebar-scroll {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-background: -rkcc-bg-sidebar;
+    -fx-border-color: transparent;
+}
+
+.sidebar-body {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-padding: 12 12 16 12;
+}
+
+.sidebar-section-label {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+}
+
+.sidebar-item-button {
+    -fx-alignment: CENTER_LEFT;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-padding: 5 8 5 8;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+
+.sidebar-item-idle {
+    -fx-background-color: transparent;
+    -fx-text-fill: -rkcc-text-primary;
+}
+
+.sidebar-item-idle:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+}
+
+.sidebar-item-active {
+    -fx-background-color: -rkcc-selection;
+    -fx-text-fill: -rkcc-accent-secondary;
+}
+
+.sidebar-item-button .ikonli-font-icon {
+    -fx-icon-color: -rkcc-accent-primary;
+    -fx-icon-size: 14px;
+}
+
+/* Editor Tabs */
+.editor-tabs-container {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: transparent transparent -rkcc-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.editor-tab-scroll {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-background: -rkcc-bg-sidebar;
+    -fx-border-color: transparent;
+}
+
+.editor-tab-strip {
+    -fx-background-color: -rkcc-bg-sidebar;
+}
+
+.editor-tab {
+    -fx-padding: 7 10 7 12;
+    -fx-border-width: 2 1 0 0;
+    -fx-cursor: hand;
+}
+
+.editor-tab-active {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: -rkcc-accent-primary -rkcc-border transparent transparent;
+}
+
+.editor-tab-inactive {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: transparent -rkcc-border transparent transparent;
+}
+
+.editor-tab-inactive:hover {
+    -fx-background-color: -rkcc-bg-toolbar;
+}
+
+.editor-tab-label {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12px;
+}
+
+.tab-file-icon {
+    -fx-icon-color: -rkcc-accent-primary;
+    -fx-icon-size: 14px;
+}
+
+.tab-dirty-dot {
+    -fx-text-fill: -rkcc-accent-secondary;
+    -fx-font-size: 11px;
+}
+
+.tab-close-button {
+    -fx-background-color: transparent;
+    -fx-padding: 2;
+    -fx-cursor: hand;
+}
+
+.tab-close-button .ikonli-font-icon {
+    -fx-icon-color: -rkcc-text-secondary;
+    -fx-icon-size: 12px;
+}
+
+.tab-close-button:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+}
+
+.tab-close-button:hover .ikonli-font-icon {
+    -fx-icon-color: -rkcc-text-primary;
+}
+
+.empty-editor-icon {
+    -fx-icon-color: -rkcc-accent-primary;
+    -fx-icon-size: 38px;
+}
+
+/* Find & Replace / Go to Line / Command Palette / Inputs */
+.find-replace-bar {
+    -fx-background-color: -rkcc-bg-toolbar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 8 10 8 10;
+    -fx-max-width: 520px;
+}
+
+.studio-input {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-prompt-text-fill: -rkcc-text-secondary;
+    -fx-padding: 5 8 5 8;
+}
+
+.studio-input:focused {
+    -fx-border-color: -rkcc-accent-primary;
+}
+
+.find-match-label {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11px;
+}
+
+.icon-action-button,
+.icon-toggle-button,
+.text-toggle-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-padding: 4 6 4 6;
+    -fx-cursor: hand;
+}
+
+.icon-action-button .ikonli-font-icon,
+.icon-toggle-button .ikonli-font-icon {
+    -fx-icon-color: -rkcc-text-secondary;
+    -fx-icon-size: 14px;
+}
+
+.icon-action-button:hover,
+.icon-toggle-button:hover,
+.text-toggle-button:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-text-fill: -rkcc-text-primary;
+}
+
+.text-toggle-button:selected,
+.icon-toggle-button:selected {
+    -fx-background-color: -rkcc-selection;
+    -fx-border-color: -rkcc-accent-primary;
+    -fx-text-fill: -rkcc-accent-secondary;
+}
+
+/* Command Palette */
+.command-palette-backdrop {
+    -fx-background-color: rgba(11, 13, 18, 0.55);
+}
+
+.command-palette-box {
+    -fx-background-color: -rkcc-bg-toolbar;
+    -fx-border-color: -rkcc-accent-primary;
+    -fx-border-width: 1;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-padding: 10;
+}
+
+.command-palette-input {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-prompt-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 13px;
+    -fx-padding: 8 10 8 10;
+}
+
+.command-palette-list {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+}
+
+.command-palette-list .list-cell {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-padding: 7 10 7 10;
+}
+
+.command-palette-list .list-cell:selected {
+    -fx-background-color: -rkcc-selection;
+}
+
+.command-category-label {
+    -fx-text-fill: -rkcc-accent-secondary;
+    -fx-font-size: 12px;
+    -fx-font-weight: 600;
+}
+
+.command-title-label {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12px;
+}
+
+/* Developer Dock */
+.developer-dock {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: -rkcc-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+.dock-header {
+    -fx-background-color: -rkcc-bg-toolbar;
+    -fx-border-color: transparent transparent -rkcc-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 4 10 4 10;
+}
+
+.dock-tab-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-padding: 4 10 4 10;
+    -fx-border-width: 0 0 2 0;
+    -fx-border-color: transparent;
+    -fx-cursor: hand;
+}
+
+.dock-tab-button:hover {
+    -fx-text-fill: -rkcc-text-primary;
+}
+
+.dock-tab-button-active {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-border-color: transparent transparent -rkcc-accent-primary transparent;
+}
+
+.dock-output-list {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: transparent;
+}
+
+.dock-output-list .list-cell {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-family: "Consolas", "Cascadia Mono", "Monospaced";
+    -fx-font-size: 11px;
+    -fx-padding: 2 12 2 12;
+}
+
+/* Extensions Hub & Settings */
+.hub-view {
+    -fx-background-color: -rkcc-bg-editor;
+}
+
+.hub-header {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: transparent transparent -rkcc-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.hub-category-tab {
+    -fx-background-color: -rkcc-bg-toolbar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 12px;
+    -fx-padding: 5 12 5 12;
+    -fx-cursor: hand;
+}
+
+.hub-category-tab:selected {
+    -fx-background-color: -rkcc-selection;
+    -fx-border-color: -rkcc-accent-primary;
+    -fx-text-fill: -rkcc-text-primary;
+}
+
+.studio-checkbox {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12px;
+}
+
+.studio-checkbox .box {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: -rkcc-border;
+    -fx-border-radius: 2;
+}
+
+.studio-checkbox:selected .box {
+    -fx-background-color: -rkcc-selection;
+    -fx-border-color: -rkcc-accent-primary;
+}
+
+.studio-checkbox:selected .mark {
+    -fx-background-color: -rkcc-accent-secondary;
+}
+
+.studio-combo {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: -rkcc-border;
+    -fx-text-fill: -rkcc-text-primary;
 }
 
 /* Minimal status bar */

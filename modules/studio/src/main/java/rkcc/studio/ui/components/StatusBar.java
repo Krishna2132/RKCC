@@ -7,9 +7,11 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.shape.Circle;
 import rkcc.studio.app.StudioMetadata;
+import rkcc.studio.editor.DocumentModel;
 
 /**
- * Minimal IDE status bar displaying readiness, workspace status, caret coordinates, and active theme.
+ * Dynamic IDE status bar displaying real active document state, cursor position, selection count,
+ * line/character totals, encoding, line ending, language mode, and theme.
  */
 public final class StatusBar extends HBox {
 
@@ -23,27 +25,47 @@ public final class StatusBar extends HBox {
     private final Label statusMessageLabel = new Label("Ready");
     private final Label workspaceLabel = new Label();
     private final Region workspaceSeparator = createSeparator();
+
+    private final Label fileStateLabel = new Label();
+    private final Region fileStateSeparator = createSeparator();
+
     private final Label caretLabel = new Label();
     private final Region caretSeparator = createSeparator();
+
+    private final Label metricsLabel = new Label();
+    private final Region metricsSeparator = createSeparator();
+
+    private final Label indentLabel = new Label();
+    private final Region indentSeparator = createSeparator();
+
     private final Label encodingLabel = new Label("UTF-8");
+    private final Label lineEndingLabel = new Label();
+    private final Region lineEndingSeparator = createSeparator();
+
+    private final Label languageLabel = new Label();
+    private final Region languageSeparator = createSeparator();
+
     private final Label themeLabel = new Label(StudioMetadata.THEME_NAME);
-    private final Label versionLabel = new Label(StudioMetadata.APP_NAME + " " + StudioMetadata.APP_VERSION);
 
     public StatusBar() {
         getStyleClass().add("status-bar");
         setAlignment(Pos.CENTER_LEFT);
-        setSpacing(10);
+        setSpacing(8);
 
         statusDot.getStyleClass().add("status-dot-ready");
         statusMessageLabel.getStyleClass().add("status-item");
         workspaceLabel.getStyleClass().add("status-item-accent");
+        fileStateLabel.getStyleClass().add("status-item");
         caretLabel.getStyleClass().add("status-item");
+        metricsLabel.getStyleClass().add("status-item");
+        indentLabel.getStyleClass().add("status-item");
         encodingLabel.getStyleClass().add("status-item");
+        lineEndingLabel.getStyleClass().add("status-item");
+        languageLabel.getStyleClass().add("status-item-accent");
         themeLabel.getStyleClass().add("status-item-accent");
-        versionLabel.getStyleClass().add("status-item");
 
         setWorkspaceName(null);
-        clearCaretPosition();
+        clearDocumentMetrics();
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -54,13 +76,21 @@ public final class StatusBar extends HBox {
             workspaceSeparator,
             workspaceLabel,
             spacer,
+            fileStateLabel,
+            fileStateSeparator,
             caretLabel,
             caretSeparator,
+            metricsLabel,
+            metricsSeparator,
+            indentLabel,
+            indentSeparator,
             encodingLabel,
+            lineEndingSeparator,
+            lineEndingLabel,
+            languageSeparator,
+            languageLabel,
             createSeparator(),
-            themeLabel,
-            createSeparator(),
-            versionLabel
+            themeLabel
         );
     }
 
@@ -76,27 +106,59 @@ public final class StatusBar extends HBox {
 
     public void setWorkspaceName(String workspaceName) {
         boolean hasWorkspace = workspaceName != null && !workspaceName.isBlank();
-        workspaceLabel.setText(hasWorkspace ? "Workspace: " + workspaceName : "");
-        workspaceLabel.setVisible(hasWorkspace);
-        workspaceLabel.setManaged(hasWorkspace);
-        workspaceSeparator.setVisible(hasWorkspace);
-        workspaceSeparator.setManaged(hasWorkspace);
+        workspaceLabel.setText(hasWorkspace ? "Folder: " + workspaceName : "");
+        setItemVisible(workspaceLabel, workspaceSeparator, hasWorkspace);
     }
 
-    public void setCaretPosition(int line, int column) {
-        caretLabel.setText("Ln " + line + ", Col " + column);
-        caretLabel.setVisible(true);
-        caretLabel.setManaged(true);
-        caretSeparator.setVisible(true);
-        caretSeparator.setManaged(true);
+    public void updateDocumentMetrics(
+        DocumentModel doc,
+        int line,
+        int column,
+        int selectedChars,
+        String indentationSummary
+    ) {
+        if (doc == null) {
+            clearDocumentMetrics();
+            return;
+        }
+        String dirtyText = doc.isDirty() ? " (Unsaved)" : "";
+        fileStateLabel.setText(doc.displayName() + dirtyText);
+        setItemVisible(fileStateLabel, fileStateSeparator, true);
+
+        String selectionSuffix = selectedChars > 0 ? " (" + selectedChars + " selected)" : "";
+        caretLabel.setText("Ln " + line + ", Col " + column + selectionSuffix);
+        setItemVisible(caretLabel, caretSeparator, true);
+
+        metricsLabel.setText(doc.lineCount() + " lines · " + doc.characterCount() + " chars");
+        setItemVisible(metricsLabel, metricsSeparator, true);
+
+        indentLabel.setText(indentationSummary);
+        setItemVisible(indentLabel, indentSeparator, true);
+
+        encodingLabel.setText(doc.encoding().name());
+
+        lineEndingLabel.setText(doc.lineEnding().label());
+        setItemVisible(lineEndingLabel, lineEndingSeparator, true);
+
+        languageLabel.setText(doc.languageMode().displayName());
+        setItemVisible(languageLabel, languageSeparator, true);
     }
 
-    public void clearCaretPosition() {
-        caretLabel.setText("");
-        caretLabel.setVisible(false);
-        caretLabel.setManaged(false);
-        caretSeparator.setVisible(false);
-        caretSeparator.setManaged(false);
+    public void clearDocumentMetrics() {
+        setItemVisible(fileStateLabel, fileStateSeparator, false);
+        setItemVisible(caretLabel, caretSeparator, false);
+        setItemVisible(metricsLabel, metricsSeparator, false);
+        setItemVisible(indentLabel, indentSeparator, false);
+        encodingLabel.setText("UTF-8");
+        setItemVisible(lineEndingLabel, lineEndingSeparator, false);
+        setItemVisible(languageLabel, languageSeparator, false);
+    }
+
+    private static void setItemVisible(Label label, Region sep, boolean visible) {
+        label.setVisible(visible);
+        label.setManaged(visible);
+        sep.setVisible(visible);
+        sep.setManaged(visible);
     }
 
     private static Region createSeparator() {

@@ -10,30 +10,24 @@ All tokens are defined in `src/main/resources/rkcc/studio/theme/midnight-violet.
 
 | Token | CSS Variable | Hex | Role |
 |---|---|---|---|
-| Editor Background | `-rkcc-bg-editor` | `#111318` | Primary canvas and code editing surface |
-| Sidebar Background | `-rkcc-bg-sidebar` | `#191C23` | Action rows, surface panels, document toolbar, status bar |
-| Toolbar Background | `-rkcc-bg-toolbar` | `#20232C` | Top workspace header and shortcut keycaps |
-| Elevated Surface | `-rkcc-bg-elevated` | `#252833` | Hover states, tags, and badges |
-| Primary Accent | `-rkcc-accent-primary` | `#A78BFA` | Focus rings, active border highlights, caret, icons |
-| Secondary Accent | `-rkcc-accent-secondary` | `#C4B5FD` | Hover icon highlights, Welcome heading, theme indicator |
-| Primary Text | `-rkcc-text-primary` | `#E4E4E7` | Titles, filenames, primary labels, code text |
-| Secondary Text | `-rkcc-text-secondary` | `#9296A5` | Descriptions, file paths, keycap labels, metadata |
-| Borders | `-rkcc-border` | `#303441` | `1px` crisp dividers and surface outlines |
+| Editor Background | `-rkcc-bg-editor` | `#111318` | Primary canvas, active tab, and code editing surface |
+| Sidebar Background | `-rkcc-bg-sidebar` | `#191C23` | Activity rail, sidebar, tab strip, dock, context menus, status bar |
+| Toolbar Background | `-rkcc-bg-toolbar` | `#20232C` | Top header, Find/Replace bar, Command Palette container, keycaps |
+| Elevated Surface | `-rkcc-bg-elevated` | `#252833` | Hover states, active rail icons, tags, badges |
+| Primary Accent | `-rkcc-accent-primary` | `#A78BFA` | Active tab indicator, focus rings, caret, icons |
+| Secondary Accent | `-rkcc-accent-secondary` | `#C4B5FD` | Hover icons, dirty markers, Welcome heading, category labels |
+| Primary Text | `-rkcc-text-primary` | `#E4E4E7` | Titles, filenames, menu labels, code text |
+| Secondary Text | `-rkcc-text-secondary` | `#9296A5` | Descriptions, paths, line numbers, keycaps, output logs |
+| Borders | `-rkcc-border` | `#303441` | `1px` crisp dividers, split pane borders, surface outlines |
 | Success | `-rkcc-success` | `#7DD3A5` | Ready status indicator |
-| Warning | `-rkcc-warning` | `#FBBF24` | Pending integration indicators and warnings |
+| Warning | `-rkcc-warning` | `#FBBF24` | Pending integration indicators and chord prompt |
 | Error | `-rkcc-error` | `#F87171` | Error status indicator |
-| Selection | `-rkcc-selection` | `#30283E` | Text selection, active pressed state, primary button fill |
+| Selection | `-rkcc-selection` | `#30283E` | Text selection, active list rows, pressed states |
 
-## 3. Typography & Iconography
+## 3. Milestone 02 Workbench Layout
 
-- **UI Font Stack**: `"Segoe UI", "Inter", "System"` (`13px` base, `28px` brand title, `15px` welcome heading, `11px` metadata/status).
-- **Monospace Stack**: `"Consolas", "Cascadia Mono", "JetBrains Mono", "Monospaced"` (`14px` code surface, `13px` line numbers, `11px` paths and shortcut badges).
-- **Vector Brand Mark**: `StudioLogo` rendered exclusively with JavaFX vector primitives (`Polygon`, `Rectangle`, `SVGPath`).
-- **Vector Navigation Icons**: `org.kordamp.ikonli.codicons.Codicons` (`NEW_FILE`, `GO_TO_FILE`, `FOLDER_OPENED`, `FOLDER`, `FILE_CODE`, `GIT_PULL_REQUEST`, `TERMINAL`, `SAVE`, `SAVE_AS`, `ARROW_LEFT`, `CLOSE`). No emoji icons.
-
-## 4. Design Constraints
-
-- Flat, high-precision IDE layout with minimal radii (`3px`–`4px` on controls, `0px` on shell toolbars and status bar).
-- No decorative gradients, no floating card bloat, and no gratuitous animations.
-- Accessible text contrast across all background/foreground combinations.
-- Responsive container (`maxWidth = 980px`) verified across `1000 x 650` minimum through `1440 x 900` default and maximized windows.
+- **Top Header**: Integrated vector mark, 9-menu bar, active workspace badge, Command Palette button, Sidebar & Developer Dock toggles.
+- **Left Navigation**: `46px` vector `ActivityRail` + resizable/collapsible `SidebarPane` (`220px` min width, `Ctrl+B`).
+- **Center Multi-Tab Workspace**: Tab strip with active `#A78BFA` top accent, inline docked `FindReplaceBar` & `GoToLineBar`, and centered `CommandPaletteOverlay`.
+- **Bottom Developer Dock**: Resizable/collapsible panel (`120px` min height, `Ctrl+J`) with `Problems`, `Output`, `Terminal`, and `Debug Console`.
+- **Dynamic Status Bar**: Real file name, unsaved marker, cursor/selection count, line/char totals, indentation, UTF-8 encoding, line ending (`LF`/`CRLF`), language mode, and theme name.

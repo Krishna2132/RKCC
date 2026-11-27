@@ -1,12 +1,17 @@
 package rkcc.studio.workspace;
 
+import rkcc.studio.editor.LineEnding;
 import rkcc.studio.settings.RecentProjectsStore;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,10 +80,53 @@ public final class WorkspaceService {
         if (!Files.isRegularFile(normalized)) {
             throw new IOException("Selected path is not an accessible file: " + normalized);
         }
-        String content = Files.readString(normalized, StandardCharsets.UTF_8);
+        byte[] rawBytes = Files.readAllBytes(normalized);
+        String content = decodeUtf8(rawBytes, normalized);
         recentProjectsStore.record(
             new RecentEntry(normalized, RecentEntry.EntryKind.FILE, clock.instant()));
         return content;
+    }
+
+    public FileDocumentData readFileDocument(Path file) throws IOException {
+        String rawContent = readFile(file);
+        LineEnding lineEnding = LineEnding.detect(rawContent);
+        String normalizedText = LineEnding.normalizeToLf(rawContent);
+        return new FileDocumentData(
+            file.toAbsolutePath().normalize(),
+            normalizedText,
+            lineEnding,
+            StandardCharsets.UTF_8
+        );
+    }
+
+    public List<Path> listImmediateEntries(Path directory) throws IOException {
+        Objects.requireNonNull(directory, "directory must not be null");
+        Path normalized = directory.toAbsolutePath().normalize();
+        if (!Files.isDirectory(normalized)) {
+            return List.of();
+        }
+        try (Stream<Path> children = Files.list(normalized)) {
+            return children
+                .sorted(Comparator
+                    .comparing((Path p) -> !Files.isDirectory(p))
+                    .thenComparing(p -> p.getFileName().toString(), String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        }
+    }
+
+    private static String decodeUtf8(byte[] bytes, Path file) throws IOException {
+        var decoder = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT);
+        try {
+            String decoded = decoder.decode(ByteBuffer.wrap(bytes)).toString();
+            return decoded.startsWith("\uFEFF") ? decoded.substring(1) : decoded;
+        } catch (CharacterCodingException ex) {
+            throw new IOException(
+                "Unsupported file encoding or binary content (UTF-8 expected): " + file,
+                ex
+            );
+        }
     }
 
     public void writeFile(Path file, String content) throws IOException {

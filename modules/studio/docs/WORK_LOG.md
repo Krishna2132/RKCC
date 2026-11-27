@@ -40,3 +40,39 @@
 ### Pending Tasks
 - Milestone 02: Resizable workspace explorer sidebar, multi-tab RichTextFX editor, and initial language highlighting (awaiting user approval).
 - Future milestones: Settings/Command Palette/Diagnostics, LSP4J + Terminal, JGit + Extensions, Neovim RPC integration, and supervisor reverse-engineering requirement.
+
+---
+
+## Milestone 02 — Complete IDE Components & Functional Text Editing Engine
+
+- **Milestone**: 02
+- **Start Time**: `2026-11-27T16:08:54+05:30`
+- **End Time**: `2026-11-27T18:49:10+05:30`
+- **Elapsed Duration**: 2 hours 40 minutes 16 seconds
+
+### Implemented Features
+1. **Complete Application Menu Bar (`StudioMenuBar`)**:
+   - Implemented all 9 menus (`File`, `Edit`, `Selection`, `View`, `Go`, `Run`, `Terminal`, `Extensions`, `Help`) with dynamic `Open Recent`, live `Undo`/`Redo`/`Cut`/`Copy`/`Paste`/`Save`/`Close` states, and explicit `[Milestone 03]`/`[Milestone 04]` labels on disabled unimplemented actions.
+2. **Functional Text Editing Engine (`rkcc.studio.editor` & `RichTextEditorSurface`)**:
+   - Decoupled `EditorSurface`, `DocumentModel`, `DocumentManager`, `LineEnding`, `LanguageMode`, `TextEditOperations`, and `SearchEngine` from UI widgets.
+   - Implemented typing, multiline editing, selection, double-click word selection, line numbers, current-line highlight, horizontal/vertical scrolling, Tab/Shift+Tab indentation, Enter auto-indent, word wrap, configurable font size (`Zoom In`/`Out`/`Reset`), duplicate/move line, expand/shrink selection, and line comment toggling.
+   - Added right-click editor `ContextMenu` with live enabled/disabled bindings and Ikonli Codicons.
+3. **Native OS Clipboard & Independent Per-Document Undo/Redo**:
+   - Wired `Cut`, `Copy`, and `Paste` directly to `javafx.scene.input.Clipboard.getSystemClipboard()` supporting Unicode and multiline text.
+   - Configured `UndoUtils.plainTextUndoManager` per document tab so search highlighting never pollutes undo history and switching documents never corrupts editing history.
+4. **Multi-Tab Document & UTF-8 File Management (`EditorWorkspacePane`)**:
+   - Added multiple simultaneously open tabs with active `#A78BFA` indicator, dirty `●` markers, `Close`, `Close Others`, `Close All`, `Ctrl+W`, `Ctrl+Tab`, unsaved-change confirmation prompts, cursor/selection preservation, and empty editor state.
+   - Added UTF-8 read/write with `LF`/`CRLF`/`CR` preservation, leading UTF-8 BOM stripping, `Save All` (`Ctrl+K, S`), `Auto Save`, overwrite confirmation, and binary/invalid-UTF-8 error reporting.
+5. **Find & Replace, Go to Line, Command Palette & IDE Navigation**:
+   - Implemented inline `FindReplaceBar` (`Ctrl+F` / `Ctrl+H`, case sensitivity, match count, Next/Previous, undoable Replace / Replace All, `Esc`) and `GoToLineBar` (`Ctrl+G`).
+   - Built centralized `ShortcutManager` (with `Ctrl+K, S` chord) and `CommandPaletteOverlay` (`Ctrl+Shift+P`).
+   - Built `ActivityRail`, collapsible/resizable `SidebarPane` (`Ctrl+B`) and `DeveloperDock` (`Ctrl+J`), `SettingsView`, `ExtensionsHubView` (honest empty catalog + `.vsix` manifest inspector + documented VS Code extension capture script plan), and dynamic `StatusBar`.
+
+### Testing & Verification Results
+- `mvn -o -f modules/studio/pom.xml clean verify`: **Passed** (`22` tests run across 10 test classes, `0` failures, `0` errors, `0` skipped — includes `DocumentManagerTest`, `TextEditOperationsTest`, `SearchEngineTest`, `ShortcutAndExtensionTest`, `StudioUiSurfaceTest` on live JavaFX Application Thread with native OS clipboard, plus all Milestone 01 tests).
+- `mvn -o -f modules/studio/pom.xml javafx:run`: **Passed** — launched across Welcome, Multi-tab Java/Python + Explorer + Developer Dock, Extensions Hub, and Minimum Resize (`1000 x 650`) states; identified and fixed startup NPE in `MainShell`, UTF-8 BOM glyph rendering, narrow-window shortcut badge truncation, VSIX button icon contrast, and rail sync before finalizing.
+- Live screenshots captured under `modules/studio/docs/screenshots/milestone-02/` (`01-ide-welcome.png`, `02-editor-multitab-explorer.png`, `03-extensions-hub.png`, `04-ide-resized-min.png`) and visually inspected.
+
+### Known Limitations
+- **Agent Desktop Isolation**: Commands executed from this agent environment run on an isolated Windows desktop (`WinSta0\exebox-*`), so desktop GUI automation (`SendKeys`) is blocked (`Access is denied`) and an agent-launched window cannot appear on the user's interactive `WinSta0\Default` desktop. Menu dropdown traversal, Notepad clipboard paste-back, and interactive mouse/keyboard flows were verified programmatically via `StudioUiSurfaceTest` + CLI launches (`mvn javafx:run`), while interactive mouse/keyboard inspection on your desktop requires running `mvn javafx:run` locally.
+- **Planned Milestone Features**: Cross-file `Find/Replace in Files`, recursive workspace tree watcher, syntax highlighting, `Split Editor`, `LSP4J`, `JavaCompiler` diagnostics, integrated PTY terminal, `JGit`, `.vsix` runtime host & VS Code extension capture script, Neovim RPC, and supervisor reverse-engineering tooling remain intentionally unimplemented until Milestones 03–05+.

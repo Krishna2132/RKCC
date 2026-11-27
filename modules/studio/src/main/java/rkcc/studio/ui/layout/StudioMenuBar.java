@@ -1,0 +1,320 @@
+package rkcc.studio.ui.layout;
+
+import javafx.scene.control.CheckMenuItem;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
+import org.kordamp.ikonli.codicons.Codicons;
+import org.kordamp.ikonli.javafx.FontIcon;
+import rkcc.studio.commands.CommandRegistry;
+import rkcc.studio.commands.ShortcutManager;
+import rkcc.studio.commands.StudioCommand;
+import rkcc.studio.commands.StudioCommands;
+import rkcc.studio.settings.EditorPreferences;
+import rkcc.studio.workspace.RecentEntry;
+import rkcc.studio.workspace.WorkspaceService;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+
+/**
+ * Complete application menu bar organizing File, Edit, Selection, View, Go, Run, Terminal,
+ * Extensions, and Help actions backed by {@link CommandRegistry}.
+ */
+public final class StudioMenuBar extends MenuBar {
+
+    private final CommandRegistry commands;
+    private final ShortcutManager shortcuts;
+    private final WorkspaceService workspaceService;
+    private final EditorPreferences preferences;
+    private final Consumer<RecentEntry> onOpenRecent;
+
+    private final Menu openRecentMenu = new Menu("Open Recent");
+    private final CheckMenuItem autoSaveItem = new CheckMenuItem("Auto Save");
+    private final CheckMenuItem focusModeItem = new CheckMenuItem("Focus Mode");
+    private final CheckMenuItem fullScreenItem = new CheckMenuItem("Full Screen");
+
+    private final MenuItem undoItem;
+    private final MenuItem redoItem;
+    private final MenuItem cutItem;
+    private final MenuItem copyItem;
+    private final MenuItem pasteItem;
+    private final MenuItem selectAllItem;
+    private final MenuItem saveItem;
+    private final MenuItem saveAsItem;
+    private final MenuItem saveAllItem;
+    private final MenuItem closeEditorItem;
+    private final MenuItem closeFolderItem;
+
+    public StudioMenuBar(
+        CommandRegistry commands,
+        ShortcutManager shortcuts,
+        WorkspaceService workspaceService,
+        EditorPreferences preferences,
+        Consumer<RecentEntry> onOpenRecent
+    ) {
+        this.commands = Objects.requireNonNull(commands, "commands must not be null");
+        this.shortcuts = Objects.requireNonNull(shortcuts, "shortcuts must not be null");
+        this.workspaceService = Objects.requireNonNull(workspaceService, "workspaceService must not be null");
+        this.preferences = Objects.requireNonNull(preferences, "preferences must not be null");
+        this.onOpenRecent = Objects.requireNonNull(onOpenRecent, "onOpenRecent must not be null");
+
+        getStyleClass().add("studio-menu-bar");
+
+        this.saveItem = commandItem("Save", StudioCommands.SAVE);
+        this.saveAsItem = commandItem("Save As...", StudioCommands.SAVE_AS);
+        this.saveAllItem = commandItem("Save All", StudioCommands.SAVE_ALL);
+        this.closeEditorItem = commandItem("Close Editor", StudioCommands.CLOSE_EDITOR);
+        this.closeFolderItem = commandItem("Close Folder", StudioCommands.CLOSE_FOLDER);
+
+        this.undoItem = commandItem("Undo", StudioCommands.UNDO);
+        this.redoItem = commandItem("Redo", StudioCommands.REDO);
+        this.cutItem = commandItem("Cut", StudioCommands.CUT);
+        this.copyItem = commandItem("Copy", StudioCommands.COPY);
+        this.pasteItem = commandItem("Paste", StudioCommands.PASTE);
+        this.selectAllItem = commandItem("Select All", StudioCommands.SELECT_ALL);
+
+        getMenus().addAll(
+            buildFileMenu(),
+            buildEditMenu(),
+            buildSelectionMenu(),
+            buildViewMenu(),
+            buildGoMenu(),
+            buildRunMenu(),
+            buildTerminalMenu(),
+            buildExtensionsMenu(),
+            buildHelpMenu()
+        );
+    }
+
+    public void syncStates(boolean fullScreen) {
+        saveItem.setDisable(!isCommandAvailable(StudioCommands.SAVE));
+        saveAsItem.setDisable(!isCommandAvailable(StudioCommands.SAVE_AS));
+        saveAllItem.setDisable(!isCommandAvailable(StudioCommands.SAVE_ALL));
+        closeEditorItem.setDisable(!isCommandAvailable(StudioCommands.CLOSE_EDITOR));
+        closeFolderItem.setDisable(!isCommandAvailable(StudioCommands.CLOSE_FOLDER));
+
+        undoItem.setDisable(!isCommandAvailable(StudioCommands.UNDO));
+        redoItem.setDisable(!isCommandAvailable(StudioCommands.REDO));
+        cutItem.setDisable(!isCommandAvailable(StudioCommands.CUT));
+        copyItem.setDisable(!isCommandAvailable(StudioCommands.COPY));
+        pasteItem.setDisable(!isCommandAvailable(StudioCommands.PASTE));
+        selectAllItem.setDisable(!isCommandAvailable(StudioCommands.SELECT_ALL));
+
+        autoSaveItem.setSelected(preferences.isAutoSave());
+        focusModeItem.setSelected(preferences.isFocusMode());
+        fullScreenItem.setSelected(fullScreen);
+    }
+
+    private boolean isCommandAvailable(String id) {
+        return commands.find(id).map(StudioCommand::isAvailableNow).orElse(false);
+    }
+
+    private Menu buildFileMenu() {
+        Menu file = new Menu("File");
+        openRecentMenu.setOnShowing(e -> populateRecentMenu());
+
+        autoSaveItem.setSelected(preferences.isAutoSave());
+        autoSaveItem.setOnAction(e -> commands.execute(StudioCommands.TOGGLE_AUTO_SAVE));
+
+        MenuItem saveAllCustom = saveAllItem;
+        saveAllCustom.setAccelerator(null);
+        saveAllCustom.setText("Save All  (Ctrl+K, S)");
+
+        file.getItems().addAll(
+            commandItem("New File", StudioCommands.NEW_FILE),
+            commandItem("New Window", StudioCommands.NEW_WINDOW),
+            new SeparatorMenuItem(),
+            commandItem("Open File...", StudioCommands.OPEN_FILE),
+            commandItem("Open Folder...", StudioCommands.OPEN_FOLDER),
+            openRecentMenu,
+            new SeparatorMenuItem(),
+            saveItem,
+            saveAsItem,
+            saveAllCustom,
+            new SeparatorMenuItem(),
+            autoSaveItem,
+            new SeparatorMenuItem(),
+            closeEditorItem,
+            closeFolderItem,
+            new SeparatorMenuItem(),
+            commandItem("Exit", StudioCommands.EXIT)
+        );
+        return file;
+    }
+
+    private void populateRecentMenu() {
+        openRecentMenu.getItems().clear();
+        List<RecentEntry> entries = workspaceService.recentEntries();
+        if (entries.isEmpty()) {
+            MenuItem empty = new MenuItem("No Recent Files or Folders");
+            empty.setDisable(true);
+            openRecentMenu.getItems().add(empty);
+            return;
+        }
+        for (RecentEntry entry : entries) {
+            MenuItem item = new MenuItem(entry.displayName() + "  —  " + entry.path());
+            item.setGraphic(new FontIcon(
+                entry.kind() == RecentEntry.EntryKind.FOLDER ? Codicons.FOLDER : Codicons.FILE_CODE));
+            item.setOnAction(e -> onOpenRecent.accept(entry));
+            openRecentMenu.getItems().add(item);
+        }
+    }
+
+    private Menu buildEditMenu() {
+        Menu edit = new Menu("Edit");
+        edit.getItems().addAll(
+            undoItem,
+            redoItem,
+            new SeparatorMenuItem(),
+            cutItem,
+            copyItem,
+            pasteItem,
+            selectAllItem,
+            new SeparatorMenuItem(),
+            commandItem("Find", StudioCommands.FIND),
+            commandItem("Replace", StudioCommands.REPLACE),
+            pendingItem("Find in Files", "Milestone 03"),
+            pendingItem("Replace in Files", "Milestone 03"),
+            new SeparatorMenuItem(),
+            commandItem("Toggle Line Comment", StudioCommands.TOGGLE_LINE_COMMENT),
+            pendingItem("Toggle Block Comment", "Milestone 03")
+        );
+        return edit;
+    }
+
+    private Menu buildSelectionMenu() {
+        Menu selection = new Menu("Selection");
+        selection.getItems().addAll(
+            commandItem("Select All", StudioCommands.SELECT_ALL),
+            commandItem("Expand Selection", StudioCommands.EXPAND_SELECTION),
+            commandItem("Shrink Selection", StudioCommands.SHRINK_SELECTION),
+            new SeparatorMenuItem(),
+            commandItem("Duplicate Line", StudioCommands.DUPLICATE_LINE),
+            commandItem("Move Line Up", StudioCommands.MOVE_LINE_UP),
+            commandItem("Move Line Down", StudioCommands.MOVE_LINE_DOWN),
+            new SeparatorMenuItem(),
+            pendingItem("Add Cursor Above", "Milestone 03"),
+            pendingItem("Add Cursor Below", "Milestone 03")
+        );
+        return selection;
+    }
+
+    private Menu buildViewMenu() {
+        Menu view = new Menu("View");
+        focusModeItem.setOnAction(e -> commands.execute(StudioCommands.FOCUS_MODE));
+        fullScreenItem.setAccelerator(new KeyCodeCombination(KeyCode.F11));
+        fullScreenItem.setOnAction(e -> commands.execute(StudioCommands.FULL_SCREEN));
+
+        view.getItems().addAll(
+            commandItem("Command Palette...", StudioCommands.COMMAND_PALETTE),
+            new SeparatorMenuItem(),
+            commandItem("Explorer", StudioCommands.VIEW_EXPLORER),
+            commandItem("Search", StudioCommands.VIEW_SEARCH),
+            commandItem("Source Control", StudioCommands.VIEW_SOURCE_CONTROL),
+            commandItem("Extensions", StudioCommands.OPEN_EXTENSIONS),
+            commandItem("Run and Debug", StudioCommands.VIEW_RUN_DEBUG),
+            new SeparatorMenuItem(),
+            commandItem("Terminal", StudioCommands.DOCK_TERMINAL),
+            commandItem("Problems", StudioCommands.DOCK_PROBLEMS),
+            commandItem("Output", StudioCommands.DOCK_OUTPUT),
+            commandItem("Debug Console", StudioCommands.DOCK_DEBUG_CONSOLE),
+            new SeparatorMenuItem(),
+            pendingItem("Split Editor", "Milestone 03"),
+            focusModeItem,
+            fullScreenItem,
+            new SeparatorMenuItem(),
+            commandItem("Zoom In", StudioCommands.ZOOM_IN),
+            commandItem("Zoom Out", StudioCommands.ZOOM_OUT),
+            commandItem("Reset Zoom", StudioCommands.ZOOM_RESET)
+        );
+        return view;
+    }
+
+    private Menu buildGoMenu() {
+        Menu go = new Menu("Go");
+        go.getItems().addAll(
+            pendingItem("Go to File...", "Milestone 03"),
+            commandItem("Go to Line...", StudioCommands.GO_TO_LINE),
+            pendingItem("Go to Symbol...", "Milestone 04"),
+            pendingItem("Go to Definition", "Milestone 04"),
+            pendingItem("Go to References", "Milestone 04"),
+            new SeparatorMenuItem(),
+            pendingItem("Navigate Back", "Milestone 03"),
+            pendingItem("Navigate Forward", "Milestone 03")
+        );
+        return go;
+    }
+
+    private Menu buildRunMenu() {
+        Menu run = new Menu("Run");
+        run.getItems().addAll(
+            pendingItem("Run Without Debugging", "Milestone 04"),
+            pendingItem("Start Debugging", "Milestone 04"),
+            pendingItem("Stop Execution", "Milestone 04"),
+            pendingItem("Restart Execution", "Milestone 04"),
+            new SeparatorMenuItem(),
+            pendingItem("Run Configurations...", "Milestone 04")
+        );
+        return run;
+    }
+
+    private Menu buildTerminalMenu() {
+        Menu terminal = new Menu("Terminal");
+        terminal.getItems().addAll(
+            pendingItem("New Terminal", "Milestone 04"),
+            pendingItem("Split Terminal", "Milestone 04"),
+            pendingItem("Close Terminal", "Milestone 04"),
+            new SeparatorMenuItem(),
+            pendingItem("Run Task...", "Milestone 04"),
+            pendingItem("Run Build Task...", "Milestone 04")
+        );
+        return terminal;
+    }
+
+    private Menu buildExtensionsMenu() {
+        Menu extensions = new Menu("Extensions");
+        extensions.getItems().addAll(
+            commandItem("Browse Extensions", StudioCommands.EXTENSIONS_BROWSE),
+            commandItem("Installed Extensions", StudioCommands.EXTENSIONS_INSTALLED),
+            commandItem("Recommended Extensions", StudioCommands.EXTENSIONS_RECOMMENDED),
+            commandItem("Check for Updates", StudioCommands.EXTENSIONS_UPDATES),
+            new SeparatorMenuItem(),
+            commandItem("Install from VSIX...", StudioCommands.EXTENSIONS_INSTALL_VSIX),
+            commandItem("Manage Extensions", StudioCommands.OPEN_EXTENSIONS)
+        );
+        return extensions;
+    }
+
+    private Menu buildHelpMenu() {
+        Menu help = new Menu("Help");
+        help.getItems().addAll(
+            commandItem("Welcome", StudioCommands.HELP_WELCOME),
+            commandItem("Getting Started", StudioCommands.HELP_GETTING_STARTED),
+            commandItem("Keyboard Shortcuts", StudioCommands.HELP_KEYBOARD_SHORTCUTS),
+            commandItem("Documentation", StudioCommands.HELP_DOCUMENTATION),
+            new SeparatorMenuItem(),
+            commandItem("Report an Issue", StudioCommands.HELP_REPORT_ISSUE),
+            commandItem("About RKCC Studio", StudioCommands.HELP_ABOUT)
+        );
+        return help;
+    }
+
+    private MenuItem commandItem(String label, String commandId) {
+        MenuItem item = new MenuItem(label);
+        shortcuts.bindingFor(commandId).ifPresent(item::setAccelerator);
+        item.setOnAction(e -> commands.execute(commandId));
+        return item;
+    }
+
+    private static MenuItem pendingItem(String label, String milestone) {
+        MenuItem item = new MenuItem(label + "  [" + milestone + "]");
+        item.setDisable(true);
+        return item;
+    }
+}

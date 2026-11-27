@@ -3,9 +3,6 @@ package rkcc.studio.app;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.scene.Scene;
-import javafx.scene.input.KeyCode;
-import javafx.scene.input.KeyCodeCombination;
-import javafx.scene.input.KeyCombination;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import rkcc.studio.services.ServiceRegistry;
@@ -23,68 +20,69 @@ public final class StudioApplication extends Application {
 
     @Override
     public void start(Stage primaryStage) {
+        launchWindow(primaryStage, getParameters().getRaw());
+    }
+
+    public static void openNewWindow() {
+        Stage window = new Stage();
+        launchWindow(window, List.of());
+    }
+
+    private static void launchWindow(Stage stage, List<String> rawArgs) {
         ServiceRegistry services = ServiceRegistry.createDefault();
         StudioSettings settings = services.settings();
 
-        primaryStage.initStyle(StageStyle.DECORATED);
-        primaryStage.setTitle(StudioMetadata.APP_NAME);
-        primaryStage.setMinWidth(settings.minimumWidth());
-        primaryStage.setMinHeight(settings.minimumHeight());
+        stage.initStyle(StageStyle.DECORATED);
+        stage.setTitle(StudioMetadata.APP_NAME);
+        stage.setMinWidth(settings.minimumWidth());
+        stage.setMinHeight(settings.minimumHeight());
 
-        MainShell shell = new MainShell(primaryStage, services);
+        MainShell shell = new MainShell(stage, services);
         Scene scene = new Scene(shell, settings.defaultWidth(), settings.defaultHeight());
         services.themeManager().apply(scene);
 
-        registerAccelerators(scene, services);
+        services.shortcutManager().attachToScene(
+            scene,
+            services.commandRegistry(),
+            shell::isEditorFocused,
+            shell::onChordArmed,
+            shell::onChordCleared
+        );
 
-        primaryStage.setScene(scene);
-        primaryStage.centerOnScreen();
-        primaryStage.show();
+        stage.setOnCloseRequest(event -> {
+            if (!shell.confirmWindowClose()) {
+                event.consume();
+            }
+        });
 
-        applyStartupParameters(shell, getParameters().getRaw());
+        stage.setScene(scene);
+        stage.centerOnScreen();
+        stage.show();
+
+        applyStartupParameters(shell, rawArgs);
     }
 
     private static void applyStartupParameters(MainShell shell, List<String> rawArgs) {
         if (rawArgs == null || rawArgs.isEmpty()) {
             return;
         }
-        String firstArg = rawArgs.get(0);
         Platform.runLater(() -> {
-            if ("--new-file".equals(firstArg)) {
-                shell.newFileAction();
-                return;
-            }
-            Path candidate = Path.of(firstArg).toAbsolutePath().normalize();
-            if (Files.isDirectory(candidate)) {
-                shell.openFolderPath(candidate);
-            } else if (Files.isRegularFile(candidate)) {
-                shell.openFilePath(candidate);
+            for (String arg : rawArgs) {
+                if ("--new-file".equals(arg)) {
+                    shell.newFileAction();
+                } else if ("--extensions".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.OPEN_EXTENSIONS);
+                } else if ("--dock".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.TOGGLE_DOCK);
+                } else {
+                    Path candidate = Path.of(arg).toAbsolutePath().normalize();
+                    if (Files.isDirectory(candidate)) {
+                        shell.openFolderPath(candidate);
+                    } else if (Files.isRegularFile(candidate)) {
+                        shell.openFilePath(candidate);
+                    }
+                }
             }
         });
-    }
-
-    private static void registerAccelerators(Scene scene, ServiceRegistry services) {
-        var commands = services.commandRegistry();
-        scene.getAccelerators().put(
-            new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN),
-            () -> commands.execute(MainShell.CMD_NEW_FILE)
-        );
-        scene.getAccelerators().put(
-            new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
-            () -> commands.execute(MainShell.CMD_OPEN_FILE)
-        );
-        scene.getAccelerators().put(
-            new KeyCodeCombination(
-                KeyCode.O, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
-            () -> commands.execute(MainShell.CMD_OPEN_FOLDER)
-        );
-        scene.getAccelerators().put(
-            new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN),
-            () -> commands.execute(MainShell.CMD_SAVE_DOCUMENT)
-        );
-        scene.getAccelerators().put(
-            new KeyCodeCombination(KeyCode.ESCAPE),
-            () -> commands.execute(MainShell.CMD_RETURN_WELCOME)
-        );
     }
 }
