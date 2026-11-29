@@ -1,0 +1,88 @@
+package rkcc.studio.app;
+
+import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.scene.Scene;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
+import rkcc.studio.services.ServiceRegistry;
+import rkcc.studio.settings.StudioSettings;
+import rkcc.studio.ui.MainShell;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * Primary JavaFX Application entry point for RKCC Studio.
+ */
+public final class StudioApplication extends Application {
+
+    @Override
+    public void start(Stage primaryStage) {
+        launchWindow(primaryStage, getParameters().getRaw());
+    }
+
+    public static void openNewWindow() {
+        Stage window = new Stage();
+        launchWindow(window, List.of());
+    }
+
+    private static void launchWindow(Stage stage, List<String> rawArgs) {
+        ServiceRegistry services = ServiceRegistry.createDefault();
+        StudioSettings settings = services.settings();
+
+        stage.initStyle(StageStyle.DECORATED);
+        stage.setTitle(StudioMetadata.APP_NAME);
+        stage.setMinWidth(settings.minimumWidth());
+        stage.setMinHeight(settings.minimumHeight());
+
+        MainShell shell = new MainShell(stage, services);
+        Scene scene = new Scene(shell, settings.defaultWidth(), settings.defaultHeight());
+        services.themeManager().apply(scene);
+
+        services.shortcutManager().attachToScene(
+            scene,
+            services.commandRegistry(),
+            shell::isEditorFocused,
+            shell::onChordArmed,
+            shell::onChordCleared
+        );
+
+        stage.setOnCloseRequest(event -> {
+            if (!shell.confirmWindowClose()) {
+                event.consume();
+            }
+        });
+
+        stage.setScene(scene);
+        stage.centerOnScreen();
+        stage.show();
+
+        applyStartupParameters(shell, rawArgs);
+    }
+
+    private static void applyStartupParameters(MainShell shell, List<String> rawArgs) {
+        if (rawArgs == null || rawArgs.isEmpty()) {
+            return;
+        }
+        Platform.runLater(() -> {
+            for (String arg : rawArgs) {
+                if ("--new-file".equals(arg)) {
+                    shell.newFileAction();
+                } else if ("--extensions".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.OPEN_EXTENSIONS);
+                } else if ("--dock".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.TOGGLE_DOCK);
+                } else {
+                    Path candidate = Path.of(arg).toAbsolutePath().normalize();
+                    if (Files.isDirectory(candidate)) {
+                        shell.openFolderPath(candidate);
+                    } else if (Files.isRegularFile(candidate)) {
+                        shell.openFilePath(candidate);
+                    }
+                }
+            }
+        });
+    }
+}

@@ -1,0 +1,137 @@
+package rkcc.studio.services;
+
+import rkcc.studio.commands.CommandRegistry;
+import rkcc.studio.commands.ShortcutManager;
+import rkcc.studio.editor.DocumentManager;
+import rkcc.studio.extensions.ExtensionCatalogService;
+import rkcc.studio.settings.EditorPreferences;
+import rkcc.studio.settings.RecentProjectsStore;
+import rkcc.studio.settings.StudioSettings;
+import rkcc.studio.ui.theme.ThemeManager;
+import rkcc.studio.workspace.WorkspaceService;
+
+import java.util.Objects;
+
+/**
+ * Lightweight dependency container wiring non-UI services for RKCC Studio.
+ */
+public final class ServiceRegistry {
+
+    private final StudioSettings settings;
+    private final EditorPreferences preferences;
+    private final RecentProjectsStore recentProjectsStore;
+    private final WorkspaceService workspaceService;
+    private final DocumentManager documentManager;
+    private final CommandRegistry commandRegistry;
+    private final ShortcutManager shortcutManager;
+    private final ExtensionCatalogService extensionCatalogService;
+    private final NotificationService notificationService;
+    private final ThemeManager themeManager;
+
+    public ServiceRegistry(
+        StudioSettings settings,
+        RecentProjectsStore recentProjectsStore,
+        WorkspaceService workspaceService,
+        CommandRegistry commandRegistry,
+        ThemeManager themeManager
+    ) {
+        this(
+            settings,
+            new EditorPreferences(),
+            recentProjectsStore,
+            workspaceService,
+            new DocumentManager(workspaceService),
+            commandRegistry,
+            new ShortcutManager(),
+            new ExtensionCatalogService(),
+            new NotificationService(),
+            themeManager
+        );
+    }
+
+    public ServiceRegistry(
+        StudioSettings settings,
+        EditorPreferences preferences,
+        RecentProjectsStore recentProjectsStore,
+        WorkspaceService workspaceService,
+        DocumentManager documentManager,
+        CommandRegistry commandRegistry,
+        ShortcutManager shortcutManager,
+        ExtensionCatalogService extensionCatalogService,
+        NotificationService notificationService,
+        ThemeManager themeManager
+    ) {
+        this.settings = Objects.requireNonNull(settings, "settings must not be null");
+        this.preferences = Objects.requireNonNull(preferences, "preferences must not be null");
+        this.recentProjectsStore = Objects.requireNonNull(
+            recentProjectsStore, "recentProjectsStore must not be null");
+        this.workspaceService = Objects.requireNonNull(
+            workspaceService, "workspaceService must not be null");
+        this.documentManager = Objects.requireNonNull(
+            documentManager, "documentManager must not be null");
+        this.commandRegistry = Objects.requireNonNull(
+            commandRegistry, "commandRegistry must not be null");
+        this.shortcutManager = Objects.requireNonNull(
+            shortcutManager, "shortcutManager must not be null");
+        this.extensionCatalogService = Objects.requireNonNull(
+            extensionCatalogService, "extensionCatalogService must not be null");
+        this.notificationService = Objects.requireNonNull(
+            notificationService, "notificationService must not be null");
+        this.themeManager = Objects.requireNonNull(themeManager, "themeManager must not be null");
+    }
+
+    public static ServiceRegistry createDefault() {
+        StudioSettings settings = StudioSettings.defaults();
+        RecentProjectsStore recentStore = new RecentProjectsStore(settings.maxRecentEntries());
+        WorkspaceService workspaceService = new WorkspaceService(recentStore);
+        CommandRegistry commandRegistry = new CommandRegistry();
+        ThemeManager themeManager = new ThemeManager();
+        return new ServiceRegistry(
+            settings,
+            recentStore,
+            workspaceService,
+            commandRegistry,
+            themeManager
+        );
+    }
+
+    public StudioSettings settings() {
+        return settings;
+    }
+
+    public EditorPreferences preferences() {
+        return preferences;
+    }
+
+    public RecentProjectsStore recentProjectsStore() {
+        return recentProjectsStore;
+    }
+
+    public WorkspaceService workspaceService() {
+        return workspaceService;
+    }
+
+    public DocumentManager documentManager() {
+        return documentManager;
+    }
+
+    public CommandRegistry commandRegistry() {
+        return commandRegistry;
+    }
+
+    public ShortcutManager shortcutManager() {
+        return shortcutManager;
+    }
+
+    public ExtensionCatalogService extensionCatalogService() {
+        return extensionCatalogService;
+    }
+
+    public NotificationService notificationService() {
+        return notificationService;
+    }
+
+    public ThemeManager themeManager() {
+        return themeManager;
+    }
+}
