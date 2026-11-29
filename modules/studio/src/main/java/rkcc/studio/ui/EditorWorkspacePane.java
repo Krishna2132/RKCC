@@ -191,6 +191,53 @@ public final class EditorWorkspacePane extends BorderPane {
         onStateChanged.run();
     }
 
+    public void attachBreadcrumbBar(rkcc.studio.ui.components.BreadcrumbBar bar) {
+        if (getTop() instanceof VBox top && bar != null && !top.getChildren().contains(bar)) {
+            top.getChildren().add(bar);
+        }
+    }
+
+    public void reloadDocumentSurface(DocumentModel doc) {
+        if (doc == null) {
+            return;
+        }
+        RichTextEditorSurface surface = surfacesByDocId.get(doc.id());
+        if (surface != null) {
+            surface.reloadExternalContent(doc.currentText());
+        }
+        refreshTabs();
+        onStateChanged.run();
+    }
+
+    public void jumpToLocation(DocumentModel doc, int oneBasedLine, int oneBasedColumn, int matchLength) {
+        openOrSelectDocument(doc);
+        RichTextEditorSurface surface = surfacesByDocId.get(doc.id());
+        if (surface != null) {
+            javafx.application.Platform.runLater(() -> {
+                surface.goToLine(oneBasedLine, oneBasedColumn);
+                if (matchLength > 0) {
+                    int start = surface.caretOffset();
+                    surface.selectRange(start, start + matchLength);
+                }
+            });
+        }
+    }
+
+    public void closeDeletedDocumentsUnder(java.nio.file.Path deletedPath) {
+        if (deletedPath == null) {
+            return;
+        }
+        java.nio.file.Path normalized = deletedPath.toAbsolutePath().normalize();
+        List<DocumentModel> toClose = documentManager.openDocuments().stream()
+            .filter(d -> d.filePath() != null && d.filePath().startsWith(normalized))
+            .toList();
+        for (DocumentModel doc : toClose) {
+            surfacesByDocId.remove(doc.id());
+            documentManager.closeDocument(doc);
+        }
+        renderActiveContent();
+    }
+
     public boolean closeDocumentWithConfirmation(DocumentModel doc, Window owner) {
         if (doc == null) {
             return true;

@@ -556,6 +556,17 @@ public final class RichTextEditorSurface implements EditorSurface {
         Platform.runLater(codeArea::requestFocus);
     }
 
+    @Override
+    public void reloadExternalContent(String newText) {
+        String safeText = newText != null ? newText : "";
+        int previousCaret = Math.max(0, Math.min(codeArea.getCaretPosition(), safeText.length()));
+        codeArea.replaceText(safeText);
+        codeArea.getUndoManager().forgetHistory();
+        codeArea.getUndoManager().mark();
+        codeArea.moveTo(previousCaret);
+        codeArea.requestFollowCaret();
+    }
+
     public void markSavedSnapshot() {
         codeArea.getUndoManager().mark();
     }

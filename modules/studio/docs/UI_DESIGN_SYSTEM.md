@@ -24,10 +24,12 @@ All tokens are defined in `src/main/resources/rkcc/studio/theme/midnight-violet.
 | Error | `-rkcc-error` | `#F87171` | Error status indicator |
 | Selection | `-rkcc-selection` | `#30283E` | Text selection, active list rows, pressed states |
 
-## 3. Milestone 02 Workbench Layout
+## 3. Milestone 03 Workbench Layout
 
-- **Top Header**: Integrated vector mark, 9-menu bar, active workspace badge, Command Palette button, Sidebar & Developer Dock toggles.
-- **Left Navigation**: `46px` vector `ActivityRail` + resizable/collapsible `SidebarPane` (`220px` min width, `Ctrl+B`).
-- **Center Multi-Tab Workspace**: Tab strip with active `#A78BFA` top accent, inline docked `FindReplaceBar` & `GoToLineBar`, and centered `CommandPaletteOverlay`.
+- **Top Header**: Integrated vector mark, 9-menu bar (`Add Folder to Workspace...`, `Find in Files`, `Go to File...`), active single/multi-root workspace badge (`project (+N)`), Command Palette button, Sidebar & Developer Dock toggles.
+- **Left Navigation**: `46px` vector `ActivityRail` + resizable/collapsible `SidebarPane` (`220px` min width, `Ctrl+B`) hosting:
+  - **Explorer (`ExplorerTreeView`)**: Open Editors list, compact Explorer toolbar (`New File`, `New Folder`, `Expand Folders`, `Collapse All`, `Reveal Active File`, `Show/Hide Hidden`, `Refresh`), lazy multi-root `TreeView` with type-specific Ikonli Codicons and drag-and-drop highlight borders.
+  - **Workspace Search (`WorkspaceSearchPane`)**: Query field with `Aa` / `ab` / `.*` toggles, include/exclude glob filters, progress indicator, and grouped match tree.
+- **Center Multi-Tab Workspace**: Tab strip with active `#A78BFA` top accent, dynamic `BreadcrumbBar` (`root > path > file.ext` with directory sibling menus), inline docked `FindReplaceBar` & `GoToLineBar`, centered `CommandPaletteOverlay`, and centered `QuickFileSearchOverlay` (`Ctrl+P`).
 - **Bottom Developer Dock**: Resizable/collapsible panel (`120px` min height, `Ctrl+J`) with `Problems`, `Output`, `Terminal`, and `Debug Console`.
-- **Dynamic Status Bar**: Real file name, unsaved marker, cursor/selection count, line/char totals, indentation, UTF-8 encoding, line ending (`LF`/`CRLF`), language mode, and theme name.
+- **Dynamic Status Bar**: Non-truncating real workspace indicator, active file state, cursor/selection count, line/char totals, indentation, UTF-8 encoding, line ending (`LF`/`CRLF`), language mode, and theme name.

@@ -13,15 +13,17 @@
 - UTF-8 file I/O preserving `LF`/`CRLF`/`CR` line endings and stripping UTF-8 BOM cleanly.
 - Inline Find & Replace, Go to Line, right-click context menu, dynamic Status Bar, Command Palette, Activity Rail, collapsible/resizable Sidebar & Developer Dock, Settings view, and Extensions Hub foundation.
 
-## Milestone 03 — Workspace Filesystem Manager, Syntax Highlighting & Persistent JSON Settings (Planned)
-- Full recursive workspace tree with lazy directory loading and filesystem watcher.
-- Cross-file `Find in Files` / `Replace in Files`, `Go to File...`, `Split Editor`, block comment toggling, and multi-cursor groundwork.
-- Syntax highlighting foundations for Java, C, C++, and Python.
-- Jackson-backed JSON settings persistence and initial `JavaCompiler` diagnostics integration.
+## Milestone 03 — Advanced File Explorer & Intelligent Workspace Management (Completed)
+- Multi-root workspace lifecycle (`WorkspaceModel`, `WorkspaceManager`, `Add/Remove Folder`, unsaved confirmation on workspace switch/close).
+- Lazy hierarchical `ExplorerTreeView` with context menus, sorting, hidden-file toggle, file-type icons, active highlight, tooltips, keyboard navigation (`F2`, `Delete`, `Ctrl+C/X/V`, `F5`), and internal + external drag-and-drop.
+- Real Java NIO `FileOperationService` with Windows filename validation, recursion/self-move guards, Recycle Bin deletion (`Desktop.moveToTrash`), and open-document path rebasing.
+- Debounced `FileWatcherService` (`WatchService`) with safe reload and dirty-buffer conflict resolution.
+- `QuickFileSearchOverlay` (`Ctrl+P`), background `WorkspaceSearchPane` (`Ctrl+Shift+F`), dynamic `BreadcrumbBar`, `SessionPersistenceService`, and scoped `StudioExtensionContext`.
 
-## Milestone 04 — Language Server Protocol (LSP4J), Run & Integrated Terminal (Planned)
+## Milestone 04 — Syntax Highlighting, Language Server Protocol (LSP4J), Run & Integrated Terminal (Planned)
+- Language syntax highlighting and Jackson-backed JSON settings + `JavaCompiler` diagnostics integration.
 - LSP4J client wiring (`Go to Definition`, `Go to References`, `Go to Symbol`) for Java, C/C++, and Python.
-- Real OS PTY integrated terminal (`Terminal` menu & dock) and Run/Debug configurations.
+- Split Editor, Workspace Replace preview, real OS PTY integrated terminal (`Terminal` menu & dock), and Run/Debug configurations.
 
 ## Milestone 05 — Git Integration (JGit) & Extension Ecosystem (Planned)
 - JGit repository status, branch detection, and diff gutter (`Source Control`).

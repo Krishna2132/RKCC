@@ -7,6 +7,15 @@ All shortcuts are centrally registered in `rkcc.studio.commands.ShortcutManager`
 | `Ctrl+N` | `studio.file.new` | New File | Global |
 | `Ctrl+O` | `studio.file.open` | Open File... | Global |
 | `Ctrl+Shift+O` | `studio.workspace.openFolder` | Open Folder... | Global |
+| `Ctrl+K, Ctrl+O` | `studio.workspace.openFolder` | Open Folder... (two-key chord) | Global |
+| `Ctrl+P` | `studio.go.file` | Quick File Search (Go to File) | Global (active workspace) |
+| `Ctrl+Shift+F` | `studio.edit.findInFiles` | Find in Files (Workspace Search) | Global |
+| `F2` | `studio.explorer.rename` | Rename Selected Item | Explorer focused |
+| `Delete` | `studio.explorer.delete` | Move Selected Item to Recycle Bin | Explorer focused |
+| `Ctrl+C` | `studio.explorer.copy` | Copy Selected File or Folder | Explorer focused |
+| `Ctrl+X` | `studio.explorer.cut` | Cut Selected File or Folder | Explorer focused |
+| `Ctrl+V` | `studio.explorer.paste` | Paste File or Folder | Explorer focused |
+| `F5` | `studio.explorer.refresh` | Refresh Explorer Tree | Global (active workspace) |
 | `Ctrl+S` | `studio.file.save` | Save | Global (active document) |
 | `Ctrl+Shift+S` | `studio.file.saveAs` | Save As... | Global (active document) |
 | `Ctrl+K, S` | `studio.file.saveAll` | Save All (two-key chord) | Global |

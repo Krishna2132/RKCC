@@ -1,10 +1,12 @@
 package rkcc.studio.ui;
 
+import javafx.application.Platform;
 import javafx.geometry.Orientation;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.SplitPane;
+import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -22,22 +24,40 @@ import rkcc.studio.editor.DocumentModel;
 import rkcc.studio.extensions.ExtensionEntry;
 import rkcc.studio.services.NotificationService;
 import rkcc.studio.services.ServiceRegistry;
+import rkcc.studio.settings.SessionState;
+import rkcc.studio.settings.StudioSettings;
+import rkcc.studio.ui.components.BreadcrumbBar;
 import rkcc.studio.ui.components.CommandPaletteOverlay;
+import rkcc.studio.ui.components.QuickFileSearchOverlay;
 import rkcc.studio.ui.components.StatusBar;
 import rkcc.studio.ui.editor.RichTextEditorSurface;
 import rkcc.studio.ui.layout.ActivityRail;
 import rkcc.studio.ui.layout.DeveloperDock;
+import rkcc.studio.ui.layout.ExplorerTreeView;
 import rkcc.studio.ui.layout.SidebarPane;
 import rkcc.studio.ui.layout.StudioMenuBar;
 import rkcc.studio.ui.layout.WorkspaceHeader;
+import rkcc.studio.ui.layout.WorkspaceSearchPane;
+import rkcc.studio.workspace.FileDocumentData;
+import rkcc.studio.workspace.FileWatcherService;
 import rkcc.studio.workspace.RecentEntry;
+import rkcc.studio.workspace.WorkspaceModel;
 import rkcc.studio.workspace.WorkspaceSummary;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Complete Midnight Violet IDE shell coordinating menus, activity rail, collapsible/resizable
@@ -60,7 +80,18 @@ public final class MainShell extends StackPane {
     private final ExtensionsHubView extensionsHubView;
     private final SettingsView settingsView;
     private final StatusBar statusBar;
+    private final BreadcrumbBar breadcrumbBar;
+    private final ExplorerTreeView explorerTreeView;
+    private final WorkspaceSearchPane workspaceSearchPane;
     private final CommandPaletteOverlay commandPalette;
+    private final QuickFileSearchOverlay quickFileSearchOverlay;
+    private final FileWatcherService fileWatcherService;
+    private final Set<Path> suppressedWatchPaths = Collections.synchronizedSet(new HashSet<>());
+    private final ScheduledExecutorService watchSuppressionScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "rkcc-watch-suppression");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final SplitPane horizontalSplit = new SplitPane();
     private final SplitPane verticalSplit = new SplitPane();
@@ -114,6 +145,28 @@ public final class MainShell extends StackPane {
             this::openFilePath,
             this::toggleSidebar
         );
+        this.breadcrumbBar = new BreadcrumbBar(
+            this::openFilePath,
+            path -> {
+                openSidebarSection(ActivityRail.Section.EXPLORER);
+                sidebarPane.revealInExplorer(path);
+            }
+        );
+        this.editorWorkspace.attachBreadcrumbBar(breadcrumbBar);
+
+        this.explorerTreeView = new ExplorerTreeView(
+            services.workspaceManager(),
+            services.fileOperationService(),
+            services.preferences(),
+            createExplorerHost()
+        );
+        this.workspaceSearchPane = new WorkspaceSearchPane(
+            services.workspaceSearchService(),
+            services.workspaceManager(),
+            this::openSearchMatch
+        );
+        this.sidebarPane.attachWorkspaceViews(explorerTreeView, workspaceSearchPane);
+
         this.developerDock = new DeveloperDock(notifications, this::toggleDeveloperDock);
         this.activityRail = new ActivityRail(this::handleActivityRailSelection);
 
@@ -135,6 +188,14 @@ public final class MainShell extends StackPane {
             services.commandRegistry(),
             () -> editorWorkspace.activeEditorSurface().ifPresent(RichTextEditorSurface::requestEditorFocus)
         );
+        this.quickFileSearchOverlay = new QuickFileSearchOverlay(
+            services.quickFileSearchService(),
+            () -> services.workspaceManager().currentWorkspace(),
+            () -> services.preferences().isShowHiddenFiles(),
+            this::openFilePath,
+            () -> editorWorkspace.activeEditorSurface().ifPresent(RichTextEditorSurface::requestEditorFocus)
+        );
+        this.fileWatcherService = createFileWatcher();
 
         verticalSplit.setOrientation(Orientation.VERTICAL);
         verticalSplit.getStyleClass().add("studio-split-pane");
@@ -154,8 +215,10 @@ public final class MainShell extends StackPane {
         mainLayout.setCenter(workbenchRow);
         mainLayout.setBottom(statusBar);
 
-        getChildren().addAll(mainLayout, commandPalette);
+        getChildren().addAll(mainLayout, commandPalette, quickFileSearchOverlay);
 
+        configureExternalDropTarget();
+        services.workspaceManager().addWorkspaceListener(this::onWorkspaceModelChanged);
         registerAllCommands();
         bindPreferenceListeners();
         editorWorkspace.attachSpecialViews(welcomeView, extensionsHubView, settingsView);
@@ -177,8 +240,36 @@ public final class MainShell extends StackPane {
             .orElse(false);
     }
 
+    public boolean isExplorerFocused() {
+        return explorerTreeView != null && explorerTreeView.isTreeFocused();
+    }
+
     public boolean confirmWindowClose() {
-        return editorWorkspace.closeAllDocuments(stage);
+        SessionState snapshot = captureSessionState();
+        if (!editorWorkspace.closeAllDocuments(stage)) {
+            return false;
+        }
+        try {
+            services.sessionPersistenceService().save(snapshot);
+        } catch (IOException ignored) {
+        }
+        workspaceSearchPane.cancelActiveSearch();
+        fileWatcherService.close();
+        watchSuppressionScheduler.shutdownNow();
+        return true;
+    }
+
+    public void restoreSessionOnStartup(Stage targetStage, boolean restoreWorkspaceAndFiles) {
+        SessionState state = services.sessionPersistenceService().load(StudioSettings.defaults());
+        applyPersistedPreferences(state);
+        if (targetStage != null && state.windowWidth() >= 640 && state.windowHeight() >= 480) {
+            targetStage.setWidth(state.windowWidth());
+            targetStage.setHeight(state.windowHeight());
+            targetStage.setMaximized(state.windowMaximized());
+        }
+        if (restoreWorkspaceAndFiles) {
+            Platform.runLater(() -> restoreSessionWorkspaceIfIdle(state));
+        }
     }
 
     public void onChordArmed() {
@@ -218,6 +309,9 @@ public final class MainShell extends StackPane {
             shortcuts.displayTextFor(StudioCommands.OPEN_FILE), () -> true, this::openFileAction));
         reg.register(cmd(StudioCommands.OPEN_FOLDER, "File", "Open Folder...", "Open a workspace directory",
             shortcuts.displayTextFor(StudioCommands.OPEN_FOLDER), () -> true, this::openFolderAction));
+        reg.register(cmd(StudioCommands.ADD_FOLDER_TO_WORKSPACE, "File", "Add Folder to Workspace...",
+            "Add an additional folder root to the active workspace",
+            "", () -> true, this::addFolderAction));
         reg.register(cmd(StudioCommands.SAVE, "File", "Save", "Save the active document",
             shortcuts.displayTextFor(StudioCommands.SAVE),
             () -> activeEditorDoc().isPresent(), this::saveActiveDocument));
@@ -238,7 +332,7 @@ public final class MainShell extends StackPane {
             () -> activeEditorDoc().isPresent(),
             () -> activeEditorDoc().ifPresent(doc -> editorWorkspace.closeDocumentWithConfirmation(doc, stage))));
         reg.register(cmd(StudioCommands.CLOSE_FOLDER, "File", "Close Folder", "Close the active workspace folder",
-            "", () -> services.workspaceService().activeWorkspace().isPresent(), this::closeActiveFolder));
+            "", () -> !services.workspaceManager().currentWorkspace().isEmpty(), this::closeActiveFolder));
         reg.register(cmd(StudioCommands.EXIT, "File", "Exit", "Close RKCC Studio",
             "", () -> true, () -> {
                 if (confirmWindowClose()) {
@@ -277,6 +371,21 @@ public final class MainShell extends StackPane {
         reg.register(cmd(StudioCommands.REPLACE, "Edit", "Replace", "Find and replace within the active document",
             shortcuts.displayTextFor(StudioCommands.REPLACE),
             () -> activeSurface().isPresent(), () -> editorWorkspace.openFind(true)));
+        reg.register(cmd(StudioCommands.FIND_IN_FILES, "Edit", "Find in Files...", "Search text across all workspace files",
+            shortcuts.displayTextFor(StudioCommands.FIND_IN_FILES),
+            () -> true, this::openWorkspaceSearch));
+        reg.register(cmd(StudioCommands.EXPLORER_RENAME, "Explorer", "Rename Selected Item", "Rename selected file or folder in Explorer",
+            "F2", this::isExplorerFocused, () -> explorerTreeView.renameSelected()));
+        reg.register(cmd(StudioCommands.EXPLORER_DELETE, "Explorer", "Delete Selected Item", "Delete selected file or folder in Explorer",
+            "Delete", this::isExplorerFocused, () -> explorerTreeView.deleteSelected()));
+        reg.register(cmd(StudioCommands.EXPLORER_COPY, "Explorer", "Copy File or Folder", "Copy selected Explorer item",
+            "Ctrl+C", this::isExplorerFocused, () -> explorerTreeView.copySelectedToClipboard()));
+        reg.register(cmd(StudioCommands.EXPLORER_CUT, "Explorer", "Cut File or Folder", "Cut selected Explorer item",
+            "Ctrl+X", this::isExplorerFocused, () -> explorerTreeView.cutSelectedToClipboard()));
+        reg.register(cmd(StudioCommands.EXPLORER_PASTE, "Explorer", "Paste File or Folder", "Paste copied or cut item into Explorer folder",
+            "Ctrl+V", this::isExplorerFocused, () -> explorerTreeView.pasteIntoSelected()));
+        reg.register(cmd(StudioCommands.EXPLORER_REFRESH, "Explorer", "Refresh Explorer", "Reload workspace directory tree",
+            "F5", () -> !services.workspaceManager().currentWorkspace().isEmpty(), () -> explorerTreeView.refreshTree()));
         reg.register(cmd(StudioCommands.TOGGLE_LINE_COMMENT, "Edit", "Toggle Line Comment", "Comment or uncomment selected lines",
             shortcuts.displayTextFor(StudioCommands.TOGGLE_LINE_COMMENT),
             () -> activeSurface().isPresent(),
@@ -360,6 +469,9 @@ public final class MainShell extends StackPane {
                 notifications.notify(NotificationService.Level.INFO, "Editor font size reset to 14px");
             }));
 
+        reg.register(cmd(StudioCommands.GO_TO_FILE, "Go", "Go to File...", "Quickly open a file in the active workspace",
+            shortcuts.displayTextFor(StudioCommands.GO_TO_FILE),
+            () -> !services.workspaceManager().currentWorkspace().isEmpty(), this::openQuickFileSearch));
         reg.register(cmd(StudioCommands.GO_TO_LINE, "Go", "Go to Line...", "Jump cursor to a specific line number",
             shortcuts.displayTextFor(StudioCommands.GO_TO_LINE),
             () -> activeSurface().isPresent(), editorWorkspace::openGoToLine));
@@ -400,8 +512,6 @@ public final class MainShell extends StackPane {
         // Documented pending commands for Command Palette visibility
         reg.register(pendingCmd("studio.git.clone", "Source Control", "Clone Git Repository", "Milestone 05"));
         reg.register(pendingCmd("studio.neovim.connect", "Editor", "Connect Neovim Runtime", "Future Milestone"));
-        reg.register(pendingCmd("studio.edit.findInFiles", "Edit", "Find in Files", "Milestone 03"));
-        reg.register(pendingCmd("studio.view.splitEditor", "View", "Split Editor", "Milestone 03"));
         reg.register(pendingCmd("studio.run.withoutDebug", "Run", "Run Without Debugging", "Milestone 04"));
         reg.register(pendingCmd("studio.terminal.new", "Terminal", "New Terminal", "Milestone 04"));
     }
@@ -456,8 +566,7 @@ public final class MainShell extends StackPane {
     public void openFolderAction() {
         DirectoryChooser chooser = new DirectoryChooser();
         chooser.setTitle("Open Folder — " + StudioMetadata.APP_NAME);
-        services.workspaceService().activeWorkspace()
-            .map(WorkspaceSummary::rootPath)
+        services.workspaceManager().currentWorkspace().primaryRoot()
             .map(Path::toFile)
             .filter(File::isDirectory)
             .ifPresent(chooser::setInitialDirectory);
@@ -468,10 +577,27 @@ public final class MainShell extends StackPane {
         }
     }
 
+    public void addFolderAction() {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Add Folder to Workspace — " + StudioMetadata.APP_NAME);
+        services.workspaceManager().currentWorkspace().primaryRoot()
+            .map(Path::toFile)
+            .filter(File::isDirectory)
+            .ifPresent(chooser::setInitialDirectory);
+
+        File selected = chooser.showDialog(stage);
+        if (selected != null) {
+            addFolderPath(selected.toPath());
+        }
+    }
+
     public void openFilePath(Path filePath) {
         try {
             DocumentModel doc = documentManager.openFile(filePath);
             editorWorkspace.openOrSelectDocument(doc);
+            if (doc.filePath() != null && doc.filePath().getParent() != null) {
+                fileWatcherService.watchDirectory(doc.filePath().getParent());
+            }
             refreshRecentProjects();
             notifications.notify(NotificationService.Level.INFO, "Opened file: " + doc.filePath());
         } catch (IOException ex) {
@@ -480,18 +606,84 @@ public final class MainShell extends StackPane {
     }
 
     public void openFolderPath(Path folderPath) {
+        Path normalized = folderPath.toAbsolutePath().normalize();
+        WorkspaceModel current = services.workspaceManager().currentWorkspace();
+        if (!current.isEmpty() && !current.rootFolders().contains(normalized)) {
+            if (!confirmWorkspaceSwitch("Open folder '" + WorkspaceModel.folderName(normalized) + "'")) {
+                return;
+            }
+        }
         try {
-            WorkspaceSummary summary = services.workspaceService().openFolder(folderPath);
-            welcomeView.setActiveWorkspace(summary);
-            header.setWorkspaceName(summary.name());
-            statusBar.setWorkspaceName(summary.name());
-            refreshRecentProjects();
-            openSidebarSection(ActivityRail.Section.EXPLORER);
-            syncShellState();
-            notifications.notify(NotificationService.Level.INFO, "Opened folder: " + summary.rootPath());
+            services.workspaceManager().openFolder(normalized);
+            notifications.notify(NotificationService.Level.INFO, "Opened workspace: " + normalized);
         } catch (IOException ex) {
             reportError("Unable to open folder", ex);
         }
+    }
+
+    public void addFolderPath(Path folderPath) {
+        try {
+            WorkspaceModel updated = services.workspaceManager().addFolder(folderPath);
+            notifications.notify(NotificationService.Level.INFO, "Workspace roots: " + updated.displayName());
+        } catch (IOException ex) {
+            reportError("Unable to add folder to workspace", ex);
+        }
+    }
+
+    private void removeRootFolder(Path rootFolder) {
+        boolean dirtyInside = hasUnsavedDocumentsUnder(rootFolder);
+        if (dirtyInside) {
+            Alert confirm = new Alert(
+                Alert.AlertType.CONFIRMATION,
+                "Folder '" + WorkspaceModel.folderName(rootFolder) + "' has unsaved open documents. Remove it from the workspace anyway? (Files on disk will not be deleted.)",
+                ButtonType.YES,
+                ButtonType.NO
+            );
+            confirm.initOwner(stage);
+            confirm.setTitle(StudioMetadata.APP_NAME);
+            confirm.setHeaderText("Unsaved Changes in Workspace Folder");
+            if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
+                return;
+            }
+        }
+        services.workspaceManager().removeFolder(rootFolder);
+        notifications.notify(NotificationService.Level.INFO, "Removed folder from workspace: " + rootFolder.getFileName());
+    }
+
+    private boolean confirmWorkspaceSwitch(String actionDescription) {
+        List<DocumentModel> dirty = documentManager.openDocuments().stream()
+            .filter(DocumentModel::isDirty)
+            .toList();
+        if (dirty.isEmpty()) {
+            return true;
+        }
+        ButtonType saveAllBtn = new ButtonType("Save All", ButtonBar.ButtonData.YES);
+        ButtonType discardBtn = new ButtonType("Discard Unsaved", ButtonBar.ButtonData.NO);
+        ButtonType cancelBtn = new ButtonType("Cancel", ButtonBar.ButtonData.CANCEL_CLOSE);
+
+        Alert alert = new Alert(
+            Alert.AlertType.CONFIRMATION,
+            "There are " + dirty.size() + " unsaved document(s) open.\n"
+                + actionDescription + " after saving or discarding unsaved changes?",
+            saveAllBtn,
+            discardBtn,
+            cancelBtn
+        );
+        alert.initOwner(stage);
+        alert.setTitle(StudioMetadata.APP_NAME);
+        alert.setHeaderText("Unsaved Workspace Changes");
+        Optional<ButtonType> choice = alert.showAndWait();
+        if (choice.isEmpty() || choice.get() == cancelBtn) {
+            return false;
+        }
+        if (choice.get() == saveAllBtn) {
+            for (DocumentModel doc : dirty) {
+                if (!saveDocument(doc)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     public boolean saveActiveDocument() {
@@ -509,6 +701,7 @@ public final class MainShell extends StackPane {
             return saveDocumentAs(doc);
         }
         try {
+            suppressWatchBriefly(doc.filePath());
             documentManager.saveDocument(doc);
             editorWorkspace.markDocumentSaved(doc);
             refreshRecentProjects();
@@ -555,8 +748,13 @@ public final class MainShell extends StackPane {
             }
         }
         try {
+            suppressWatchBriefly(target);
             documentManager.saveDocumentAs(doc, target);
             editorWorkspace.markDocumentSaved(doc);
+            if (target.getParent() != null) {
+                explorerTreeView.refreshDirectory(target.getParent());
+                fileWatcherService.watchDirectory(target.getParent());
+            }
             refreshRecentProjects();
             notifications.notify(NotificationService.Level.SUCCESS, "Saved file: " + target);
             return true;
@@ -604,12 +802,14 @@ public final class MainShell extends StackPane {
     }
 
     private void closeActiveFolder() {
-        services.workspaceService().closeWorkspace();
-        welcomeView.setActiveWorkspace(null);
-        header.setWorkspaceName(null);
-        statusBar.setWorkspaceName(null);
-        syncShellState();
-        notifications.notify(NotificationService.Level.INFO, "Closed active folder");
+        if (services.workspaceManager().currentWorkspace().isEmpty()) {
+            return;
+        }
+        if (!confirmWorkspaceSwitch("Close the active workspace")) {
+            return;
+        }
+        services.workspaceManager().closeWorkspace();
+        notifications.notify(NotificationService.Level.INFO, "Closed active workspace");
     }
 
     private void clearRecentProjects() {
@@ -705,16 +905,33 @@ public final class MainShell extends StackPane {
     }
 
     private void openCommandPalette() {
+        quickFileSearchOverlay.hideOverlay();
         commandPalette.openPalette();
     }
 
+    private void openQuickFileSearch() {
+        commandPalette.hidePalette();
+        quickFileSearchOverlay.openOverlay();
+    }
+
+    private void openWorkspaceSearch() {
+        openSidebarSection(ActivityRail.Section.SEARCH);
+        sidebarPane.focusWorkspaceSearch();
+    }
+
     private boolean hasActivePopup() {
-        return commandPalette.isVisible() || editorWorkspace.activeEditorSurface().isPresent();
+        return commandPalette.isVisible()
+            || quickFileSearchOverlay.isVisible()
+            || editorWorkspace.activeEditorSurface().isPresent();
     }
 
     private boolean closeActivePopups() {
         if (commandPalette.isVisible()) {
             commandPalette.hidePalette();
+            return true;
+        }
+        if (quickFileSearchOverlay.isVisible()) {
+            quickFileSearchOverlay.hideOverlay();
             return true;
         }
         return editorWorkspace.closeActivePopup();
@@ -727,10 +944,16 @@ public final class MainShell extends StackPane {
         menuBar.syncStates(stage.isFullScreen());
         sidebarPane.refresh();
 
+        WorkspaceModel workspace = services.workspaceManager().currentWorkspace();
+        String workspaceTitle = workspace.isEmpty() ? null : workspace.displayName();
+        header.setWorkspaceName(workspaceTitle);
+        statusBar.setWorkspaceName(workspaceTitle);
+
         Optional<RichTextEditorSurface> activeSurface = editorWorkspace.activeEditorSurface();
         if (activeSurface.isPresent()) {
             RichTextEditorSurface surface = activeSurface.get();
             DocumentModel doc = surface.document();
+            breadcrumbBar.update(workspace, doc);
             statusBar.updateDocumentMetrics(
                 doc,
                 surface.currentLine(),
@@ -741,6 +964,7 @@ public final class MainShell extends StackPane {
             String dirtyPrefix = doc.isDirty() ? "* " : "";
             stage.setTitle(dirtyPrefix + doc.displayName() + " — " + StudioMetadata.APP_NAME);
         } else {
+            breadcrumbBar.clear();
             statusBar.clearDocumentMetrics();
             String context = editorWorkspace.activeSpecialView()
                 .map(kind -> switch (kind) {
@@ -748,9 +972,7 @@ public final class MainShell extends StackPane {
                     case EXTENSIONS -> "Extensions Hub";
                     case SETTINGS -> "Settings";
                 })
-                .orElseGet(() -> services.workspaceService().activeWorkspace()
-                    .map(WorkspaceSummary::name)
-                    .orElse(null));
+                .orElse(workspaceTitle);
             stage.setTitle(context != null ? context + " — " + StudioMetadata.APP_NAME : StudioMetadata.APP_NAME);
         }
     }
@@ -768,17 +990,15 @@ public final class MainShell extends StackPane {
     private void showShortcutsDialog() {
         showInfoDialog(
             "Keyboard Shortcuts — " + StudioMetadata.APP_NAME,
-            "Ctrl+N: New File\n"
-                + "Ctrl+O: Open File\n"
-                + "Ctrl+Shift+O: Open Folder\n"
-                + "Ctrl+S / Ctrl+Shift+S: Save / Save As\n"
-                + "Ctrl+K, S: Save All\n"
+            "Ctrl+N / Ctrl+O: New File / Open File\n"
+                + "Ctrl+Shift+O / Ctrl+K, Ctrl+O: Open Folder\n"
+                + "Ctrl+P / Ctrl+Shift+F: Quick File Search / Find in Files\n"
+                + "Ctrl+S / Ctrl+Shift+S / Ctrl+K, S: Save / Save As / Save All\n"
                 + "Ctrl+W / Ctrl+Tab: Close / Switch Document\n"
-                + "Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z: Undo / Redo\n"
-                + "Ctrl+X / Ctrl+C / Ctrl+V / Ctrl+A: Cut / Copy / Paste / Select All\n"
                 + "Ctrl+F / Ctrl+H / Ctrl+G: Find / Replace / Go to Line\n"
                 + "Ctrl+B / Ctrl+J: Toggle Sidebar / Developer Dock\n"
                 + "Ctrl+Shift+P / Ctrl+Shift+X: Command Palette / Extensions Hub\n"
+                + "Explorer (when focused): F2 Rename, Delete Trash, Ctrl+C/X/V, F5 Refresh\n"
                 + "Escape: Close Active Popup"
         );
     }
@@ -810,8 +1030,339 @@ public final class MainShell extends StackPane {
             StudioMetadata.APP_NAME + " v" + StudioMetadata.APP_VERSION + "\n"
                 + "Theme: " + StudioMetadata.THEME_NAME + "\n"
                 + "Stack: Java 21, JavaFX 21.0.8, RichTextFX 0.11.7, Ikonli 12.4.0\n"
-                + "Milestone 02: Core Text Editing Engine & IDE Navigation"
+                + "Milestone 03: Advanced File Explorer & Intelligent Workspace Management"
         );
+    }
+
+    private ExplorerTreeView.Host createExplorerHost() {
+        return new ExplorerTreeView.Host() {
+            @Override
+            public void onOpenFile(Path file) {
+                openFilePath(file);
+            }
+
+            @Override
+            public void onOpenFolderRequested() {
+                openFolderAction();
+            }
+
+            @Override
+            public void onAddFolderRequested() {
+                addFolderAction();
+            }
+
+            @Override
+            public void onRemoveRootRequested(Path root) {
+                removeRootFolder(root);
+            }
+
+            @Override
+            public boolean hasUnsavedChangesUnder(Path path) {
+                return hasUnsavedDocumentsUnder(path);
+            }
+
+            @Override
+            public void onPathRebased(Path oldPath, Path newPath) {
+                documentManager.rebaseOpenDocuments(oldPath, newPath);
+                if (newPath != null && newPath.getParent() != null && fileWatcherService != null) {
+                    fileWatcherService.watchDirectory(newPath.getParent());
+                }
+                editorWorkspace.refreshTabs();
+                syncShellState();
+            }
+
+            @Override
+            public void onPathDeleted(Path deletedPath) {
+                editorWorkspace.closeDeletedDocumentsUnder(deletedPath);
+                syncShellState();
+            }
+
+            @Override
+            public void onExternalDropOnEmpty(List<Path> externalPaths) {
+                handleExternalDrop(externalPaths);
+            }
+
+            @Override
+            public void onStatusMessage(String message) {
+                notifications.notify(NotificationService.Level.INFO, message);
+            }
+
+            @Override
+            public void onError(String title, String message) {
+                notifications.notify(NotificationService.Level.ERROR, title + ": " + message);
+                Alert alert = new Alert(Alert.AlertType.ERROR);
+                alert.initOwner(stage);
+                alert.setTitle(StudioMetadata.APP_NAME);
+                alert.setHeaderText(title);
+                alert.setContentText(message);
+                alert.showAndWait();
+            }
+        };
+    }
+
+    private void onWorkspaceModelChanged(WorkspaceModel workspace) {
+        if (Platform.isFxApplicationThread()) {
+            applyWorkspaceModelChanged(workspace);
+        } else {
+            Platform.runLater(() -> applyWorkspaceModelChanged(workspace));
+        }
+    }
+
+    private void applyWorkspaceModelChanged(WorkspaceModel workspace) {
+        if (fileWatcherService != null) {
+            fileWatcherService.clearWatches();
+            for (Path root : workspace.rootFolders()) {
+                watchWorkspaceTreeSample(root);
+            }
+        }
+        if (workspace.isEmpty()) {
+            services.workspaceService().closeWorkspace();
+            welcomeView.setActiveWorkspace(null);
+        } else {
+            services.workspaceService().activeWorkspace().ifPresent(welcomeView::setActiveWorkspace);
+            openSidebarSection(ActivityRail.Section.EXPLORER);
+        }
+        refreshRecentProjects();
+        syncShellState();
+    }
+
+    private void watchWorkspaceTreeSample(Path root) {
+        if (fileWatcherService == null || !Files.isDirectory(root)) {
+            return;
+        }
+        fileWatcherService.watchDirectory(root);
+        try (var stream = Files.list(root)) {
+            stream.filter(Files::isDirectory).limit(32).forEach(fileWatcherService::watchDirectory);
+        } catch (IOException ignored) {
+        }
+    }
+
+    private FileWatcherService createFileWatcher() {
+        try {
+            return new FileWatcherService(this::handleWatchBatch);
+        } catch (IOException ex) {
+            notifications.notify(NotificationService.Level.WARNING, "File watcher unavailable: " + ex.getMessage());
+            return null;
+        }
+    }
+
+    private void suppressWatchBriefly(Path filePath) {
+        if (filePath == null) {
+            return;
+        }
+        Path normalized = filePath.toAbsolutePath().normalize();
+        suppressedWatchPaths.add(normalized);
+        watchSuppressionScheduler.schedule(
+            () -> suppressedWatchPaths.remove(normalized),
+            1200,
+            TimeUnit.MILLISECONDS
+        );
+    }
+
+    private void handleWatchBatch(FileWatcherService.WatchBatch batch) {
+        Platform.runLater(() -> {
+            for (Path dir : batch.affectedDirectories()) {
+                explorerTreeView.refreshDirectory(dir);
+            }
+            for (Path changed : batch.modifiedFiles()) {
+                Path normalized = changed.toAbsolutePath().normalize();
+                if (suppressedWatchPaths.contains(normalized)) {
+                    continue;
+                }
+                documentManager.findByPath(normalized).ifPresent(doc -> handleExternalFileUpdate(doc, normalized));
+            }
+            for (Path structPath : batch.structuralChanges()) {
+                Path normalized = structPath.toAbsolutePath().normalize();
+                if (!Files.exists(normalized)) {
+                    documentManager.findByPath(normalized).ifPresent(doc -> {
+                        if (!doc.isDirty()) {
+                            editorWorkspace.closeDeletedDocumentsUnder(normalized);
+                            notifications.notify(NotificationService.Level.INFO,
+                                "Closed deleted file: " + doc.displayName());
+                        } else {
+                            notifications.notify(NotificationService.Level.WARNING,
+                                "File deleted on disk (unsaved edits preserved): " + doc.displayName());
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void handleExternalFileUpdate(DocumentModel doc, Path filePath) {
+        if (!Files.isRegularFile(filePath)) {
+            return;
+        }
+        try {
+            FileDocumentData fresh = services.workspaceService().readFileDocument(filePath);
+            if (fresh.normalizedText().equals(doc.currentText())) {
+                return;
+            }
+            if (!doc.isDirty()) {
+                doc.reloadFromDisk(fresh.normalizedText(), fresh.lineEnding());
+                editorWorkspace.reloadDocumentSurface(doc);
+                notifications.notify(NotificationService.Level.INFO, "Reloaded modified file: " + doc.displayName());
+            } else {
+                ButtonType reloadBtn = new ButtonType("Reload from Disk", ButtonBar.ButtonData.YES);
+                ButtonType keepBtn = new ButtonType("Keep Local Edits", ButtonBar.ButtonData.NO);
+                Alert alert = new Alert(
+                    Alert.AlertType.CONFIRMATION,
+                    "'" + doc.displayName() + "' changed on disk and also has unsaved edits in RKCC Studio.",
+                    reloadBtn,
+                    keepBtn
+                );
+                alert.initOwner(stage);
+                alert.setTitle(StudioMetadata.APP_NAME);
+                alert.setHeaderText("External File Modification Conflict");
+                if (alert.showAndWait().orElse(keepBtn) == reloadBtn) {
+                    doc.reloadFromDisk(fresh.normalizedText(), fresh.lineEnding());
+                    editorWorkspace.reloadDocumentSurface(doc);
+                    notifications.notify(NotificationService.Level.WARNING, "Reloaded from disk: " + doc.displayName());
+                }
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void openSearchMatch(Path file, int oneBasedLine, int oneBasedColumn, int matchLength) {
+        try {
+            DocumentModel doc = documentManager.openFile(file);
+            editorWorkspace.jumpToLocation(doc, oneBasedLine, oneBasedColumn, matchLength);
+            if (doc.filePath() != null && doc.filePath().getParent() != null && fileWatcherService != null) {
+                fileWatcherService.watchDirectory(doc.filePath().getParent());
+            }
+            refreshRecentProjects();
+            notifications.notify(NotificationService.Level.INFO,
+                "Match in " + doc.displayName() + " (Ln " + oneBasedLine + ", Col " + oneBasedColumn + ")");
+        } catch (IOException ex) {
+            reportError("Unable to open search result", ex);
+        }
+    }
+
+    private boolean hasUnsavedDocumentsUnder(Path target) {
+        if (target == null) {
+            return false;
+        }
+        Path normalized = target.toAbsolutePath().normalize();
+        return documentManager.openDocuments().stream()
+            .filter(DocumentModel::isDirty)
+            .anyMatch(doc -> doc.filePath() != null && doc.filePath().startsWith(normalized));
+    }
+
+    private void configureExternalDropTarget() {
+        setOnDragOver(event -> {
+            if (event.getGestureSource() == null && event.getDragboard().hasFiles()) {
+                event.acceptTransferModes(TransferMode.COPY);
+                event.consume();
+            }
+        });
+        setOnDragDropped(event -> {
+            if (!event.isConsumed() && event.getGestureSource() == null && event.getDragboard().hasFiles()) {
+                List<Path> paths = event.getDragboard().getFiles().stream().map(File::toPath).toList();
+                handleExternalDrop(paths);
+                event.setDropCompleted(true);
+                event.consume();
+            }
+        });
+    }
+
+    private void handleExternalDrop(List<Path> externalPaths) {
+        if (externalPaths == null || externalPaths.isEmpty()) {
+            return;
+        }
+        for (Path dropped : externalPaths) {
+            Path normalized = dropped.toAbsolutePath().normalize();
+            if (Files.isDirectory(normalized)) {
+                if (services.workspaceManager().currentWorkspace().isEmpty()) {
+                    openFolderPath(normalized);
+                } else {
+                    addFolderPath(normalized);
+                }
+            } else if (Files.isRegularFile(normalized)) {
+                openFilePath(normalized);
+            }
+        }
+    }
+
+    private SessionState captureSessionState() {
+        WorkspaceModel workspace = services.workspaceManager().currentWorkspace();
+        List<Path> openFiles = documentManager.openDocuments().stream()
+            .map(DocumentModel::filePath)
+            .filter(java.util.Objects::nonNull)
+            .toList();
+        Path activeFile = documentManager.activeDocument().map(DocumentModel::filePath).orElse(null);
+
+        Map<String, Integer> cursors = new HashMap<>();
+        for (DocumentModel doc : documentManager.openDocuments()) {
+            if (doc.filePath() != null) {
+                cursors.put(doc.filePath().toString(), doc.caretOffset());
+            }
+        }
+
+        double sidebarWidth = sidebarVisible && sidebarPane.getWidth() >= 180.0
+            ? sidebarPane.getWidth()
+            : 270.0;
+        var prefs = services.preferences();
+        return new SessionState(
+            workspace.rootFolders(),
+            openFiles,
+            activeFile,
+            cursors,
+            sidebarVisible,
+            sidebarWidth,
+            dockVisible,
+            stage.getWidth(),
+            stage.getHeight(),
+            stage.isMaximized(),
+            prefs.fontSize(),
+            prefs.isWordWrap(),
+            prefs.tabWidth(),
+            prefs.isInsertSpaces(),
+            prefs.isAutoSave(),
+            prefs.isShowHiddenFiles()
+        );
+    }
+
+    private void applyPersistedPreferences(SessionState state) {
+        var prefs = services.preferences();
+        prefs.setFontSize(state.fontSize());
+        prefs.setWordWrap(state.wordWrap());
+        prefs.setTabWidth(state.tabWidth());
+        prefs.setInsertSpaces(state.insertSpaces());
+        prefs.setAutoSave(state.autoSave());
+        prefs.setShowHiddenFiles(state.showHiddenFiles());
+    }
+
+    private void restoreSessionWorkspaceIfIdle(SessionState state) {
+        if (!services.workspaceManager().currentWorkspace().isEmpty()
+            || !documentManager.openDocuments().isEmpty()) {
+            return;
+        }
+        try {
+            if (!state.workspaceFolders().isEmpty()) {
+                services.workspaceManager().openFolders(state.workspaceFolders());
+            }
+            for (Path file : state.openFiles()) {
+                if (Files.isRegularFile(file)) {
+                    openFilePath(file);
+                    Integer savedOffset = state.cursorOffsets().get(file.toString());
+                    if (savedOffset != null && savedOffset > 0) {
+                        editorWorkspace.activeEditorSurface().ifPresent(surface ->
+                            surface.selectRange(savedOffset, savedOffset));
+                    }
+                }
+            }
+            if (state.activeFile() != null && Files.isRegularFile(state.activeFile())) {
+                documentManager.findByPath(state.activeFile()).ifPresent(editorWorkspace::openOrSelectDocument);
+            }
+            setSidebarVisible(state.sidebarVisible());
+            if (state.sidebarVisible() && stage.getWidth() > 0) {
+                double ratio = Math.max(0.14, Math.min(0.45, state.sidebarWidth() / stage.getWidth()));
+                horizontalSplit.setDividerPositions(ratio);
+            }
+            setDockVisible(state.dockVisible());
+        } catch (IOException ignored) {
+        }
     }
 
     private void showInfoDialog(String headerText, String bodyText) {

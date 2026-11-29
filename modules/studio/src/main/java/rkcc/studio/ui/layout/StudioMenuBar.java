@@ -132,6 +132,7 @@ public final class StudioMenuBar extends MenuBar {
             new SeparatorMenuItem(),
             commandItem("Open File...", StudioCommands.OPEN_FILE),
             commandItem("Open Folder...", StudioCommands.OPEN_FOLDER),
+            commandItem("Add Folder to Workspace...", StudioCommands.ADD_FOLDER_TO_WORKSPACE),
             openRecentMenu,
             new SeparatorMenuItem(),
             saveItem,
@@ -179,7 +180,7 @@ public final class StudioMenuBar extends MenuBar {
             new SeparatorMenuItem(),
             commandItem("Find", StudioCommands.FIND),
             commandItem("Replace", StudioCommands.REPLACE),
-            pendingItem("Find in Files", "Milestone 03"),
+            commandItem("Find in Files...", StudioCommands.FIND_IN_FILES),
             pendingItem("Replace in Files", "Milestone 03"),
             new SeparatorMenuItem(),
             commandItem("Toggle Line Comment", StudioCommands.TOGGLE_LINE_COMMENT),
@@ -239,7 +240,7 @@ public final class StudioMenuBar extends MenuBar {
     private Menu buildGoMenu() {
         Menu go = new Menu("Go");
         go.getItems().addAll(
-            pendingItem("Go to File...", "Milestone 03"),
+            commandItem("Go to File...", StudioCommands.GO_TO_FILE),
             commandItem("Go to Line...", StudioCommands.GO_TO_LINE),
             pendingItem("Go to Symbol...", "Milestone 04"),
             pendingItem("Go to Definition", "Milestone 04"),

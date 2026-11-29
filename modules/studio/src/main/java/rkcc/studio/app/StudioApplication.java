@@ -45,9 +45,12 @@ public final class StudioApplication extends Application {
             scene,
             services.commandRegistry(),
             shell::isEditorFocused,
+            shell::isExplorerFocused,
             shell::onChordArmed,
             shell::onChordCleared
         );
+
+        shell.restoreSessionOnStartup(stage, rawArgs == null || rawArgs.isEmpty());
 
         stage.setOnCloseRequest(event -> {
             if (!shell.confirmWindowClose()) {
@@ -74,10 +77,18 @@ public final class StudioApplication extends Application {
                     shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.OPEN_EXTENSIONS);
                 } else if ("--dock".equals(arg)) {
                     shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.TOGGLE_DOCK);
+                } else if ("--search".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.FIND_IN_FILES);
+                } else if ("--quick-open".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.GO_TO_FILE);
                 } else {
                     Path candidate = Path.of(arg).toAbsolutePath().normalize();
                     if (Files.isDirectory(candidate)) {
-                        shell.openFolderPath(candidate);
+                        if (shell.services().workspaceManager().currentWorkspace().isEmpty()) {
+                            shell.openFolderPath(candidate);
+                        } else {
+                            shell.addFolderPath(candidate);
+                        }
                     } else if (Files.isRegularFile(candidate)) {
                         shell.openFilePath(candidate);
                     }

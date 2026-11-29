@@ -76,3 +76,38 @@
 ### Known Limitations
 - **Agent Desktop Isolation**: Commands executed from this agent environment run on an isolated Windows desktop (`WinSta0\exebox-*`), so desktop GUI automation (`SendKeys`) is blocked (`Access is denied`) and an agent-launched window cannot appear on the user's interactive `WinSta0\Default` desktop. Menu dropdown traversal, Notepad clipboard paste-back, and interactive mouse/keyboard flows were verified programmatically via `StudioUiSurfaceTest` + CLI launches (`mvn javafx:run`), while interactive mouse/keyboard inspection on your desktop requires running `mvn javafx:run` locally.
 - **Planned Milestone Features**: Cross-file `Find/Replace in Files`, recursive workspace tree watcher, syntax highlighting, `Split Editor`, `LSP4J`, `JavaCompiler` diagnostics, integrated PTY terminal, `JGit`, `.vsix` runtime host & VS Code extension capture script, Neovim RPC, and supervisor reverse-engineering tooling remain intentionally unimplemented until Milestones 03–05+.
+
+---
+
+## Milestone 03 — Advanced File Explorer & Intelligent Workspace Management
+
+- **Milestone**: 03
+- **Start Time**: `2026-11-29T14:23:29+05:30`
+- **End Time**: `2026-11-30T01:14:06+05:30`
+- **Elapsed Wall-Clock Span**: 10 hours 50 minutes 37 seconds (spanning background agent restart/resumption)
+
+### Implemented Features
+1. **Multi-Root Workspace Management (`WorkspaceModel`, `WorkspaceManager`)**:
+   - Implemented `Open Folder`, `Add Folder to Workspace...`, `Remove Folder from Workspace` (preserving files on disk), `Close Workspace`, multi-root display naming (`name (+N)`), and dirty-document confirmation dialogs (`Save All` / `Discard Unsaved` / `Cancel`) on workspace transitions.
+2. **Advanced File Explorer (`ExplorerTreeView`, `FileSystemService`, `FileIconProvider`, `FileTreeModel`)**:
+   - Built lazy-loading hierarchical `TreeView` with folders-first case-insensitive sorting, hidden-file filtering (`EditorPreferences.showHiddenFilesProperty`), extension-specific Ikonli Codicons, active-file sync, tooltips, `Reveal Active File`, `Expand Folders`, `Collapse All`, and Open Editors synchronization.
+   - Added File, Folder, Workspace Root, and Empty-Area context menus plus Explorer-focused keyboard shortcuts (`F2`, `Delete`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `F5`).
+3. **Real Java NIO File Operations & Drag-and-Drop (`FileOperationService`)**:
+   - Implemented `New File`, `New Folder`, `Duplicate`, `Rename`, `Copy`, `Cut`, `Paste`, and `Delete` (Recycle Bin via `Desktop.moveToTrash` with explicit permanent-delete fallback prompt).
+   - Enforced Windows filename/reserved-name validation, self/descendant move-copy recursion guards, and live open-document path rebasing (`DocumentManager.rebaseOpenDocuments`).
+   - Added internal drag-and-drop (Move / Ctrl-Copy with valid/invalid target borders) and external OS file/folder drop support on Explorer cells and the root `MainShell`.
+4. **Live Filesystem Watching, Quick Open, Workspace Search & Breadcrumbs**:
+   - Implemented debounced `FileWatcherService` (`250ms`) synchronizing Explorer and reloading clean modified open buffers while prompting on dirty conflicts.
+   - Built `QuickFileSearchService` + `QuickFileSearchOverlay` (`Ctrl+P`), background `WorkspaceSearchService` + `WorkspaceSearchPane` (`Ctrl+Shift+F`), and interactive `BreadcrumbBar` above open editors.
+5. **Session Persistence & Extension Boundary (`SessionPersistenceService`, `StudioExtensionContext`)**:
+   - Saved and restored workspace roots, open files, active file, cursor offsets, sidebar/dock state, window geometry, and `EditorPreferences` under `~/.rkcc-studio/session.properties`.
+   - Established permission-scoped `StudioExtensionContext` exposing read-only workspace/document snapshots and command registration.
+
+### Testing & Verification Results
+- `mvn -o -f modules/studio/pom.xml clean verify`: **Passed** (`34` tests run across `15` test classes, `0` failures, `0` errors, `0` skipped — including `WorkspaceManagerTest`, `FileOperationAndSystemTest`, `WorkspaceAndQuickSearchTest`, `SessionPersistenceTest`, `FileWatcherAndExtensionContextTest`, `StudioUiSurfaceTest`, plus all Milestone 01 & 02 suites).
+- `mvn -o -f modules/studio/pom.xml javafx:run`: **Passed** — launched against multi-root Java/Python/C/JSON/Markdown workspace, inspected live screenshots (`docs/screenshots/milestone-03/`), caught and fixed Explorer Open Editors `_` mnemonic stripping, FX-thread workspace listener ordering on `--search`, StatusBar metric truncation, and Explorer toolbar spacing before finalizing.
+
+### Known Limitations
+- **Workspace Replace**: Intentionally marked `Pending` inside `WorkspaceSearchPane` until safe multi-file diff preview and batch undo are built in Milestone 04.
+- **Agent Desktop Isolation**: Interactive mouse drag-and-drop and native OS `DirectoryChooser`/`Desktop.moveToTrash` prompts were verified via unit tests and headless/FX runtime APIs (`mvn clean verify` + live `mvn javafx:run` screenshots); end-user interactive desktop inspection requires running `mvn javafx:run` locally.
+- **Upcoming Scope**: Syntax highlighting, `JavaCompiler` diagnostics, LSP4J, PTY Terminal, JGit, `.vsix` runtime + VS Code capture script, and Neovim RPC remain planned for Milestones 04–05+.

@@ -54,7 +54,9 @@ public final class StatusBar extends HBox {
 
         statusDot.getStyleClass().add("status-dot-ready");
         statusMessageLabel.getStyleClass().add("status-item");
+        statusMessageLabel.setMaxWidth(340);
         workspaceLabel.getStyleClass().add("status-item-accent");
+        workspaceLabel.setMaxWidth(170);
         fileStateLabel.getStyleClass().add("status-item");
         caretLabel.getStyleClass().add("status-item");
         metricsLabel.getStyleClass().add("status-item");
@@ -63,6 +65,13 @@ public final class StatusBar extends HBox {
         lineEndingLabel.getStyleClass().add("status-item");
         languageLabel.getStyleClass().add("status-item-accent");
         themeLabel.getStyleClass().add("status-item-accent");
+
+        for (Label fixed : new Label[]{
+            fileStateLabel, caretLabel, metricsLabel, indentLabel,
+            encodingLabel, lineEndingLabel, languageLabel, themeLabel
+        }) {
+            fixed.setMinWidth(Region.USE_PREF_SIZE);
+        }
 
         setWorkspaceName(null);
         clearDocumentMetrics();

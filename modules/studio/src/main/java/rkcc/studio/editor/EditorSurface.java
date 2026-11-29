@@ -68,4 +68,7 @@ public interface EditorSurface {
     int selectionEnd();
 
     void requestEditorFocus();
+
+    default void reloadExternalContent(String newText) {
+    }
 }

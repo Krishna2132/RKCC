@@ -968,3 +968,272 @@
     -fx-shape: " ";
     -fx-padding: 0;
 }
+
+/* =========================================================================
+   Milestone 03: Explorer Tree, File Icons, Breadcrumbs & Workspace Search
+   ========================================================================= */
+
+.explorer-pane {
+    -fx-background-color: -rkcc-bg-sidebar;
+}
+
+.explorer-toolbar {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: transparent transparent -rkcc-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.explorer-root-title {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.explorer-action-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-padding: 2 3 2 3;
+    -fx-cursor: hand;
+}
+
+.explorer-action-button:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+}
+
+.explorer-action-button:selected {
+    -fx-background-color: -rkcc-selection;
+    -fx-border-color: -rkcc-accent-primary;
+}
+
+.explorer-toolbar-icon {
+    -fx-icon-color: -rkcc-text-secondary;
+    -fx-icon-size: 13px;
+}
+
+.explorer-action-button:hover .explorer-toolbar-icon,
+.explorer-action-button:selected .explorer-toolbar-icon {
+    -fx-icon-color: -rkcc-accent-secondary;
+}
+
+.explorer-tree {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: transparent;
+    -fx-padding: 4 0 8 0;
+}
+
+.explorer-tree .tree-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12.5px;
+    -fx-padding: 3 8 3 6;
+    -fx-border-color: transparent;
+    -fx-border-width: 1;
+}
+
+.explorer-tree .tree-cell:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+}
+
+.explorer-tree .tree-cell:selected {
+    -fx-background-color: -rkcc-selection;
+    -fx-text-fill: -rkcc-text-primary;
+}
+
+.explorer-tree .tree-cell .tree-disclosure-node .arrow {
+    -fx-background-color: -rkcc-text-secondary;
+}
+
+.explorer-cell-root {
+    -fx-font-weight: bold;
+    -fx-text-fill: -rkcc-accent-secondary;
+}
+
+.explorer-cell-active {
+    -fx-text-fill: -rkcc-accent-secondary;
+    -fx-background-color: rgba(167, 139, 250, 0.14);
+}
+
+.explorer-cell-cut {
+    -fx-opacity: 0.52;
+    -fx-font-style: italic;
+}
+
+.explorer-cell-inaccessible {
+    -fx-text-fill: -rkcc-error;
+}
+
+.explorer-drop-valid {
+    -fx-background-color: rgba(167, 139, 250, 0.22);
+    -fx-border-color: -rkcc-accent-primary;
+    -fx-border-width: 1;
+}
+
+.explorer-drop-invalid {
+    -fx-background-color: rgba(248, 113, 113, 0.18);
+    -fx-border-color: -rkcc-error;
+    -fx-border-width: 1;
+}
+
+.explorer-empty-state {
+    -fx-background-color: -rkcc-bg-sidebar;
+}
+
+/* File type icons */
+.file-icon-base {
+    -fx-icon-size: 14px;
+}
+
+.file-icon-root {
+    -fx-icon-size: 14px;
+    -fx-icon-color: -rkcc-accent-secondary;
+}
+
+.file-icon-folder {
+    -fx-icon-size: 14px;
+    -fx-icon-color: #C4B5FD;
+}
+
+.file-icon-symlink {
+    -fx-icon-size: 14px;
+    -fx-icon-color: #7DD3A5;
+}
+
+.file-icon-java {
+    -fx-icon-color: #F59E0B;
+}
+
+.file-icon-python {
+    -fx-icon-color: #60A5FA;
+}
+
+.file-icon-c {
+    -fx-icon-color: #38BDF8;
+}
+
+.file-icon-json {
+    -fx-icon-color: #FBBF24;
+}
+
+.file-icon-markdown {
+    -fx-icon-color: #C4B5FD;
+}
+
+.file-icon-config {
+    -fx-icon-color: #9296A5;
+}
+
+.file-icon-media {
+    -fx-icon-color: #F472B6;
+}
+
+.file-icon-pdf {
+    -fx-icon-color: #F87171;
+}
+
+.file-icon-archive {
+    -fx-icon-color: #A78BFA;
+}
+
+.file-icon-binary,
+.file-icon-default {
+    -fx-icon-color: #9296A5;
+}
+
+/* Breadcrumb navigation bar */
+.breadcrumb-bar {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: transparent transparent -rkcc-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 3 12 4 12;
+    -fx-min-height: 26px;
+}
+
+.breadcrumb-segment-button,
+.breadcrumb-leaf-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 2 5 2 5;
+    -fx-background-radius: 3;
+    -fx-font-size: 11.5px;
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-cursor: hand;
+}
+
+.breadcrumb-leaf-button {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-weight: bold;
+}
+
+.breadcrumb-segment-button:hover,
+.breadcrumb-leaf-button:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-text-fill: -rkcc-accent-secondary;
+}
+
+.breadcrumb-separator {
+    -fx-icon-color: -rkcc-text-secondary;
+    -fx-icon-size: 11px;
+}
+
+.breadcrumb-leaf-label {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11.5px;
+    -fx-padding: 2 4 2 4;
+}
+
+/* Workspace search sidebar pane */
+.search-results-tree {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+}
+
+.search-results-tree .tree-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12px;
+    -fx-padding: 3 6 3 4;
+}
+
+.search-results-tree .tree-cell:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+}
+
+.search-results-tree .tree-cell:selected {
+    -fx-background-color: -rkcc-selection;
+}
+
+.search-result-file-name {
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-weight: bold;
+    -fx-font-size: 12px;
+}
+
+.search-result-count {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-text-fill: -rkcc-accent-secondary;
+    -fx-background-radius: 9;
+    -fx-padding: 1 6 1 6;
+    -fx-font-size: 10.5px;
+}
+
+.search-result-line-num {
+    -fx-text-fill: -rkcc-accent-primary;
+    -fx-font-family: "JetBrains Mono", "Consolas", monospace;
+    -fx-font-size: 11px;
+}
+
+.search-result-preview {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-family: "JetBrains Mono", "Consolas", monospace;
+    -fx-font-size: 11.5px;
+}
+
+.search-progress {
+    -fx-accent: -rkcc-accent-primary;
+    -fx-control-inner-background: -rkcc-bg-editor;
+}

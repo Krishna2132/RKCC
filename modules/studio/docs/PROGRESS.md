@@ -4,25 +4,25 @@
 **Status**: Completed (Approved)
 
 ## Milestone 02 — Complete IDE Components & Functional Text Editing Engine
-**Status**: Completed (awaiting user review before Milestone 03)
+**Status**: Completed (Approved)
+
+## Milestone 03 — Advanced File Explorer & Intelligent Workspace Management
+**Status**: Completed (awaiting user review before Milestone 04)
 
 ### Completed Deliverables
-- [x] Verified Git branch (`krishna/code-editor`), remotes (`origin` + `upstream`), and launched Milestone 01 baseline prior to changes.
-- [x] Complete 9-menu bar (`File`, `Edit`, `Selection`, `View`, `Go`, `Run`, `Terminal`, `Extensions`, `Help`) with live state sync and honest planned-milestone annotations.
-- [x] Engine-independent document layer (`DocumentModel`, `DocumentManager`, `EditorSurface`, `LineEnding`, `LanguageMode`, `TextEditOperations`, `SearchEngine`).
-- [x] Functional RichTextFX editing surface (`RichTextEditorSurface`) supporting typing, multiline editing, selection, line numbers, current-line highlight, Tab/Shift+Tab indentation, Enter auto-indent, word wrap, font zoom, duplicate/move line, line comments, and right-click context menu.
-- [x] Real OS clipboard integration (`Cut`, `Copy`, `Paste`, Unicode & multiline) and per-document independent `UndoManager` history.
-- [x] Multi-tab `EditorWorkspacePane` with dirty-state markers, confirmation dialogs, `Close` / `Close Others` / `Close All`, cursor preservation, and empty editor state.
-- [x] UTF-8 file operations (`Open`, `Save`, `Save As`, `Save All`, `Auto Save`, overwrite confirmation, `LF`/`CRLF`/`CR` line-ending preservation, UTF-8 BOM stripping, binary/invalid UTF-8 error reporting).
-- [x] Inline Find & Replace (`Aa`, match count, Next/Prev, highlight without undo pollution, Replace/All, `Esc`) and Go to Line (`Ctrl+G`).
-- [x] Centralized `ShortcutManager` (including `Ctrl+K, S` chord) and searchable `CommandPaletteOverlay` (`Ctrl+Shift+P`).
-- [x] Complete IDE navigation (`ActivityRail`, collapsible/resizable `SidebarPane` and `DeveloperDock`, `SettingsView`, `ExtensionsHubView` with `.vsix` inspection, and dynamic `StatusBar`).
-- [x] Automated JUnit 5 + JavaFX UI test suite (`22` passing tests via `mvn clean verify`).
-- [x] Live application launch (`mvn javafx:run`), visual inspection, bug fixes (init NPE, UTF-8 BOM glyph, narrow-window shortcut badge truncation, VSIX icon color, rail sync), and screenshots saved under `docs/screenshots/milestone-02/`.
-- [x] Updated documentation (`README.md`, `ARCHITECTURE.md`, `UI_DESIGN_SYSTEM.md`, `ROADMAP.md`, `FEATURE_MATRIX.md`, `KEYBOARD_SHORTCUTS.md`, `PROGRESS.md`, `WORK_LOG.md`).
+- [x] Verified Git branch (`krishna/code-editor`), remotes (`origin` + `upstream`), and launched Milestone 02 baseline prior to changes.
+- [x] Multi-root workspace lifecycle (`WorkspaceModel`, `WorkspaceManager`) with Open Folder, Add Folder to Workspace, Remove Folder without disk deletion, Close Workspace, and dirty-state switch confirmations.
+- [x] Lazy hierarchical `ExplorerTreeView` supporting folders-first alphabetical sorting, hidden-file toggle, file-type & folder Codicons, active file highlight, tooltips, keyboard navigation, and Open Editors sync.
+- [x] Real Java NIO `FileOperationService` (`New File`, `New Folder`, `Duplicate`, `Rename`, `Copy`, `Cut`, `Paste`, `Delete` via Recycle Bin with fallback confirmation), Windows filename & reserved-name validation, and open-tab rebasing on rename/move.
+- [x] Internal drag-and-drop (Move / Ctrl-Copy with valid/invalid border feedback & descendant guard) plus external OS file/folder drop handling.
+- [x] Debounced `FileWatcherService` (`WatchService`) synchronizing Explorer and handling clean reloads vs dirty-edit conflict dialogs.
+- [x] Quick File Search (`Ctrl+P` / `QuickFileSearchOverlay`), background Workspace Text Search (`Ctrl+Shift+F` / `WorkspaceSearchPane` with regex, whole word, case sensitivity, globs, progress, cancellation), and dynamic `BreadcrumbBar`.
+- [x] `SessionPersistenceService` saving/restoring workspace roots, open files, cursor offsets, sidebar/dock layout, window size, and preferences under `~/.rkcc-studio/session.properties`.
+- [x] Scoped `StudioExtensionContext` boundary exposing read-only workspace/document snapshots and command registration.
+- [x] Expanded JUnit 5 + JavaFX test suite (`34` passing tests via `mvn clean verify`) and live visual inspection (`mvn javafx:run`), fixing mnemonic `_` parsing in Open Editors/Breadcrumbs, FX-thread workspace listener race, StatusBar label truncation, and Explorer toolbar spacing; screenshots stored under `docs/screenshots/milestone-03/`.
+- [x] Updated documentation and added `docs/WORKSPACE_MANAGEMENT.md`.
 
 ### Upcoming Milestones
-- [ ] Milestone 03 — Workspace Filesystem Tree, Syntax Highlighting & Persistent JSON Settings
-- [ ] Milestone 04 — LSP4J, Run Configurations & Integrated PTY Terminal
+- [ ] Milestone 04 — Syntax Highlighting, `JavaCompiler` Diagnostics, LSP4J, Run Configurations & Integrated PTY Terminal
 - [ ] Milestone 05 — JGit Source Control & Extension Ecosystem (including supervisor's VS Code extension capture script)
 - [ ] Future Milestones — Neovim RPC Integration & Supervisor Reverse-Engineering Requirement

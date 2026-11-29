@@ -9,6 +9,7 @@ public final class StudioCommands {
     public static final String NEW_WINDOW = "studio.file.newWindow";
     public static final String OPEN_FILE = "studio.file.open";
     public static final String OPEN_FOLDER = "studio.workspace.openFolder";
+    public static final String ADD_FOLDER_TO_WORKSPACE = "studio.workspace.addFolder";
     public static final String SAVE = "studio.file.save";
     public static final String SAVE_AS = "studio.file.saveAs";
     public static final String SAVE_ALL = "studio.file.saveAll";
@@ -28,6 +29,7 @@ public final class StudioCommands {
     public static final String SELECT_ALL = "studio.edit.selectAll";
     public static final String FIND = "studio.edit.find";
     public static final String REPLACE = "studio.edit.replace";
+    public static final String FIND_IN_FILES = "studio.edit.findInFiles";
     public static final String TOGGLE_LINE_COMMENT = "studio.edit.toggleLineComment";
 
     public static final String EXPAND_SELECTION = "studio.selection.expand";
@@ -57,9 +59,22 @@ public final class StudioCommands {
     public static final String ZOOM_OUT = "studio.view.zoomOut";
     public static final String ZOOM_RESET = "studio.view.zoomReset";
 
+    public static final String GO_TO_FILE = "studio.go.file";
     public static final String GO_TO_LINE = "studio.go.line";
     public static final String SWITCH_DOCUMENT = "studio.go.switchDocument";
     public static final String CLOSE_POPUP = "studio.view.closePopup";
+
+    public static final String EXPLORER_NEW_FILE = "studio.explorer.newFile";
+    public static final String EXPLORER_NEW_FOLDER = "studio.explorer.newFolder";
+    public static final String EXPLORER_RENAME = "studio.explorer.rename";
+    public static final String EXPLORER_DELETE = "studio.explorer.delete";
+    public static final String EXPLORER_COPY = "studio.explorer.copy";
+    public static final String EXPLORER_CUT = "studio.explorer.cut";
+    public static final String EXPLORER_PASTE = "studio.explorer.paste";
+    public static final String EXPLORER_DUPLICATE = "studio.explorer.duplicate";
+    public static final String EXPLORER_REFRESH = "studio.explorer.refresh";
+    public static final String EXPLORER_REVEAL_ACTIVE = "studio.explorer.revealActive";
+    public static final String EXPLORER_TOGGLE_HIDDEN = "studio.explorer.toggleHidden";
 
     public static final String EXTENSIONS_BROWSE = "studio.extensions.browse";
     public static final String EXTENSIONS_INSTALLED = "studio.extensions.installed";

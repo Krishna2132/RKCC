@@ -74,6 +74,20 @@ public final class DocumentModel {
         this.currentText = normalized;
     }
 
+    public void rebaseFilePath(Path newFilePath) {
+        this.filePath = Objects.requireNonNull(newFilePath, "newFilePath must not be null")
+            .toAbsolutePath().normalize();
+    }
+
+    public void reloadFromDisk(String lfContent, LineEnding lineEnding) {
+        String normalized = LineEnding.normalizeToLf(lfContent != null ? lfContent : "");
+        this.savedText = normalized;
+        this.currentText = normalized;
+        if (lineEnding != null) {
+            this.lineEnding = lineEnding;
+        }
+    }
+
     public LineEnding lineEnding() {
         return lineEnding;
     }

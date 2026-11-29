@@ -22,6 +22,7 @@ public final class EditorPreferences {
     private final BooleanProperty insertSpaces = new SimpleBooleanProperty(true);
     private final BooleanProperty autoSave = new SimpleBooleanProperty(false);
     private final BooleanProperty focusMode = new SimpleBooleanProperty(false);
+    private final BooleanProperty showHiddenFiles = new SimpleBooleanProperty(false);
 
     public DoubleProperty fontSizeProperty() {
         return fontSize;
@@ -106,6 +107,18 @@ public final class EditorPreferences {
 
     public void setFocusMode(boolean enabled) {
         focusMode.set(enabled);
+    }
+
+    public BooleanProperty showHiddenFilesProperty() {
+        return showHiddenFiles;
+    }
+
+    public boolean isShowHiddenFiles() {
+        return showHiddenFiles.get();
+    }
+
+    public void setShowHiddenFiles(boolean show) {
+        showHiddenFiles.set(show);
     }
 
     public String indentationSummary() {
