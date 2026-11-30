@@ -740,6 +740,184 @@ def reconcile_cli_and_duplicates(
     return duplicate_extra_count
 
 
+_DECLARATIVE_CONTRIB_MAP = {
+    "themes": ("THEME_CANDIDATE", "Color theme definitions (contributes.themes)"),
+    "iconThemes": ("ICON_THEME_CANDIDATE", "File icon theme definitions (contributes.iconThemes)"),
+    "productIconThemes": ("ICON_THEME_CANDIDATE", "Product icon theme definitions (contributes.productIconThemes)"),
+    "snippets": ("SNIPPET_CANDIDATE", "Declarative snippet tables (contributes.snippets)"),
+    "languages": ("LANGUAGE_CONFIG_CANDIDATE", "Language definitions and configurations (contributes.languages)"),
+    "grammars": ("SYNTAX_GRAMMAR_CANDIDATE", "TextMate syntax grammars (contributes.grammars)"),
+}
+
+_HOST_CONTRIB_KEYS = (
+    "commands",
+    "configuration",
+    "keybindings",
+    "views",
+    "viewsContainers",
+    "menus",
+    "taskDefinitions",
+)
+
+
+def classify_extension_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Classify an extension's manifest and contribution requirements honestly."""
+    detected: list[str] = []
+    inferred: list[str] = []
+    categories: list[str] = []
+
+    def add_category(cat: str) -> None:
+        if cat not in categories:
+            categories.append(cat)
+
+    if record.get("installationSource") == "VSCODE_CLI" and not record.get("localPath"):
+        return {
+            "state": "DISCOVERED",
+            "primaryCategory": "UNKNOWN",
+            "categories": ["UNKNOWN"],
+            "detectedRequirements": ["Discovered via VS Code CLI identifier listing only"],
+            "inferredRequirements": ["Locate or supply the local extension directory to inspect package.json"],
+            "explanation": "Extension ID was discovered from VS Code CLI output without a mapped local manifest directory.",
+        }
+
+    if not record.get("manifestValid", False):
+        errs = record.get("validationErrors") or ["Invalid or missing package.json"]
+        return {
+            "state": "INVALID",
+            "primaryCategory": "INVALID",
+            "categories": ["INVALID"],
+            "detectedRequirements": [f"Manifest validation failed: {errs[0]}"],
+            "inferredRequirements": ["Valid package.json required before any import or analysis"],
+            "explanation": f"Manifest cannot be validated ({'; '.join(errs)}).",
+        }
+
+    contributes: dict[str, Any] = record.get("contributes") or {}
+    present_points = set(record.get("detectedContributionPoints") or [])
+    main_entry = record.get("mainEntryPoint")
+    browser_entry = record.get("browserEntryPoint")
+    activation_events: list[str] = record.get("activationEvents") or []
+    dependencies: list[str] = record.get("extensionDependencies") or []
+    packs: list[str] = record.get("extensionPack") or []
+    has_native = bool(record.get("_hasNativeBinary", False))
+    manifest_categories = [c.lower() for c in (record.get("categories") or [])]
+    keywords = [k.lower() for k in (record.get("keywords") or [])]
+    description_l = (record.get("description") or "").lower()
+
+    declarative_cats: list[str] = []
+    for key, (cat, label) in _DECLARATIVE_CONTRIB_MAP.items():
+        if key in present_points and contributes.get(key):
+            detected.append(label)
+            add_category(cat)
+            if cat not in declarative_cats:
+                declarative_cats.append(cat)
+            inferred.append(f"Requires RKCC Milestone 06 declarative importer for {key} (not yet active)")
+
+    has_debuggers = "debuggers" in present_points and bool(contributes.get("debuggers"))
+    if has_debuggers:
+        detected.append("Debug adapter contributions (contributes.debuggers)")
+        add_category("REQUIRES_DEBUG_ADAPTER")
+        inferred.append("Requires Debug Adapter Protocol (DAP) host client and debugger binary")
+
+    host_contribs_present = [k for k in _HOST_CONTRIB_KEYS if k in present_points and contributes.get(k) is not None]
+    for hk in host_contribs_present:
+        detected.append(f"Host-wired contribution point (contributes.{hk})")
+
+    requires_js_host = bool(main_entry or browser_entry or activation_events or host_contribs_present)
+    if main_entry:
+        detected.append(f"Node.js Extension Host entry point (main={main_entry})")
+    if browser_entry:
+        detected.append(f"Web Extension Host entry point (browser={browser_entry})")
+    if activation_events:
+        detected.append(f"Activation events declared ({len(activation_events)})")
+    if requires_js_host:
+        add_category("REQUIRES_JS_EXTENSION_HOST")
+        inferred.append("JavaScript extension logic cannot execute natively inside JavaFX; requires isolated Extension Host runtime")
+
+    lsp_signal = any(
+        token in kw
+        for kw in (*manifest_categories, *keywords, description_l)
+        for token in ("language server", "lsp", "intellisense", "languageclient")
+    ) or any("language" in d for d in dependencies)
+    if lsp_signal and (requires_js_host or "languages" in present_points):
+        add_category("REQUIRES_LANGUAGE_SERVER")
+        inferred.append("Likely orchestrates an external Language Server Protocol (LSP) backend")
+
+    if has_native:
+        detected.append("Platform native binary files detected inside extension package")
+        add_category("REQUIRES_NATIVE_DEPENDENCY")
+        inferred.append("Native OS binaries cannot load inside RKCC Studio safely without explicit sandboxing")
+
+    if dependencies:
+        detected.append(f"Extension dependencies: {', '.join(dependencies)}")
+    if packs:
+        detected.append(f"Extension pack members: {', '.join(packs)}")
+
+    if "vscode" in (record.get("engines") or {}):
+        detected.append(f"VS Code engine constraint: {record['engines']['vscode']}")
+
+    # Determine state and primary category cleanly.
+    if has_debuggers or has_native or requires_js_host or ("REQUIRES_LANGUAGE_SERVER" in categories):
+        state = "REQUIRES_HOST"
+        if len(categories) > 1 and ("REQUIRES_JS_EXTENSION_HOST" in categories and (declarative_cats or has_debuggers or has_native)):
+            primary = "MIXED_CONTRIBUTIONS"
+            add_category("MIXED_CONTRIBUTIONS")
+        elif "REQUIRES_DEBUG_ADAPTER" in categories:
+            primary = "REQUIRES_DEBUG_ADAPTER"
+        elif "REQUIRES_LANGUAGE_SERVER" in categories:
+            primary = "REQUIRES_LANGUAGE_SERVER"
+        elif "REQUIRES_NATIVE_DEPENDENCY" in categories:
+            primary = "REQUIRES_NATIVE_DEPENDENCY"
+        else:
+            primary = "REQUIRES_JS_EXTENSION_HOST"
+        explanation = (
+            "Extension declares executable JS entry points, protocol adapters, or host-bound contributions "
+            "requiring an external Extension Host / protocol runtime."
+        )
+        if declarative_cats:
+            explanation += " Some declarative resources may be inspected separately as candidates."
+    elif declarative_cats:
+        state = "IMPORT_CANDIDATE"
+        if len(declarative_cats) > 1:
+            primary = "MIXED_CONTRIBUTIONS"
+            add_category("MIXED_CONTRIBUTIONS")
+            explanation = (
+                "Extension declares multiple declarative resource contributions ("
+                + ", ".join(k for k in _DECLARATIVE_CONTRIB_MAP if k in present_points)
+                + ") without an executable JS entry point; candidate for future Milestone 06 import."
+            )
+        else:
+            primary = declarative_cats[0]
+            explanation = (
+                f"Extension declares pure declarative {primary.lower().replace('_candidate', '').replace('_', ' ')} "
+                "resources without a JS host entry point; marked as a candidate for Milestone 06 import (not yet imported)."
+            )
+    elif packs and not present_points and not main_entry and not browser_entry:
+        state = "MANIFEST_VALID"
+        primary = "UNKNOWN"
+        add_category("UNKNOWN")
+        explanation = "Valid extension pack manifest referencing sibling extensions with no standalone runtime payload."
+    elif present_points:
+        state = "UNSUPPORTED"
+        primary = "UNSUPPORTED"
+        add_category("UNSUPPORTED")
+        inferred.append("Declared contribution points have no RKCC Studio adapter planned in Milestone 05")
+        explanation = f"Valid manifest with unsupported contribution points ({', '.join(sorted(present_points))})."
+    else:
+        state = "UNKNOWN"
+        primary = "UNKNOWN"
+        add_category("UNKNOWN")
+        explanation = "Valid manifest without recognized contribution points or executable entry points."
+
+    return {
+        "state": state,
+        "primaryCategory": primary,
+        "categories": categories,
+        "detectedRequirements": detected,
+        "inferredRequirements": inferred,
+        "explanation": explanation,
+    }
+
+
 def _invalid_record(
     extension_id: str,
     name: str,
