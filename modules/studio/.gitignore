@@ -1,2 +1,9 @@
 target/
 *.log
+*.vsix
+.rkcc-studio/
+extension-captures/
+local-inventory/
+extensions-inventory*.json
+extensions-inventory*.csv
+!src/test/resources/**
