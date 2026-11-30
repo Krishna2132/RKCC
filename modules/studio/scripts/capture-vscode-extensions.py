@@ -685,6 +685,61 @@ def detect_native_binary_hints(ext_dir: Path) -> bool:
     return False
 
 
+def reconcile_cli_and_duplicates(
+    records: list[dict[str, Any]],
+    cli_versions: dict[str, list[str]],
+    warnings: list[str],
+) -> int:
+    """Reconcile CLI version listings and preserve duplicate/conflicting versions."""
+    by_id: dict[str, list[dict[str, Any]]] = {}
+    for rec in records:
+        ext_id = rec["extensionId"]
+        by_id.setdefault(ext_id, []).append(rec)
+
+        versions_from_cli = cli_versions.get(ext_id, [])
+        if versions_from_cli:
+            existing = rec.get("cliListedVersions") or []
+            merged = list(dict.fromkeys([*existing, *versions_from_cli]))
+            rec["cliListedVersions"] = merged
+
+    # Add CLI-listed extensions that were not discovered in scanned directories.
+    if cli_versions:
+        for ext_id, versions in sorted(cli_versions.items()):
+            existing_recs = by_id.get(ext_id, [])
+            existing_vers = {r.get("version") for r in existing_recs}
+            for ver in versions:
+                if ver not in existing_vers:
+                    loc = DiscoveredLocation(
+                        extension_dir=None,
+                        source_type="VSCODE_CLI",
+                        cli_identifier=ext_id,
+                        cli_version=ver,
+                        extra_cli_versions=list(versions),
+                    )
+                    cli_only = extract_manifest_record(loc)
+                    cli_only["cliListedVersions"] = list(versions)
+                    records.append(cli_only)
+                    by_id.setdefault(ext_id, []).append(cli_only)
+
+    duplicate_extra_count = 0
+    for ext_id, group in sorted(by_id.items()):
+        distinct_versions = list(dict.fromkeys(str(r.get("version") or "") for r in group if r.get("version")))
+        if len(group) > 1:
+            duplicate_extra_count += len(group) - 1
+            ver_summary = ", ".join(distinct_versions) if distinct_versions else "multiple directories"
+            warnings.append(
+                f"Duplicate extension records preserved for {ext_id} ({len(group)} entries: {ver_summary})."
+            )
+            for rec in group:
+                rec["isDuplicateVersion"] = True
+                rec["duplicateVersions"] = distinct_versions
+                if "Multiple installed records detected for this extension ID." not in rec["validationWarnings"]:
+                    rec["validationWarnings"].append(
+                        f"Multiple installed records preserved ({ver_summary})."
+                    )
+    return duplicate_extra_count
+
+
 def _invalid_record(
     extension_id: str,
     name: str,
