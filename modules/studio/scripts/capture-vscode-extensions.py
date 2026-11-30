@@ -9,6 +9,7 @@ emits a versioned JSON or CSV inventory without executing third-party code.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import fnmatch
 import json
@@ -1105,3 +1106,297 @@ def _invalid_record(
         "compatibility": None,
         "_hasNativeBinary": False,
     }
+
+
+def _matches_pattern(record: dict[str, Any], pattern: str) -> bool:
+    pat = pattern.strip().lower()
+    if not pat:
+        return False
+    haystacks = [
+        str(record.get("extensionId") or "").lower(),
+        str(record.get("displayName") or "").lower(),
+        str(record.get("publisher") or "").lower(),
+        str(record.get("name") or "").lower(),
+    ]
+    has_wildcard = any(ch in pat for ch in ("*", "?", "["))
+    for text in haystacks:
+        if has_wildcard and fnmatch.fnmatchcase(text, pat):
+            return True
+        if not has_wildcard and pat in text:
+            return True
+    return False
+
+
+def apply_include_exclude(
+    records: list[dict[str, Any]],
+    includes: list[str],
+    excludes: list[str],
+) -> list[dict[str, Any]]:
+    filtered = records
+    if includes:
+        filtered = [r for r in filtered if any(_matches_pattern(r, p) for p in includes)]
+    if excludes:
+        filtered = [r for r in filtered if not any(_matches_pattern(r, p) for p in excludes)]
+    return filtered
+
+
+def parse_sources(raw_sources: list[str] | None, custom_dirs: list[str]) -> set[str]:
+    if not raw_sources:
+        tokens = {"dir", "vscode", "cli"} if custom_dirs else {"auto"}
+    else:
+        tokens = set()
+        for item in raw_sources:
+            for part in item.split(","):
+                cleaned = part.strip().lower()
+                if cleaned:
+                    tokens.add(cleaned)
+    valid = {"auto", "all", "cli", "vscode", "insiders", "dir", "custom"}
+    invalid = tokens - valid
+    if invalid:
+        raise ValueError(
+            f"Unsupported --source value(s): {', '.join(sorted(invalid))}. "
+            f"Choose from: {', '.join(sorted(valid))}."
+        )
+    if "custom" in tokens:
+        tokens.add("dir")
+    return tokens
+
+
+def run_capture(
+    sources_requested: set[str],
+    custom_dirs: list[Path],
+    includes: list[str],
+    excludes: list[str],
+    cli_executable: str | None = None,
+) -> dict[str, Any]:
+    warnings: list[str] = []
+    errors: list[str] = []
+    sources: list[DiscoverySourceInfo] = []
+    locations: list[DiscoveredLocation] = []
+    cli_versions: dict[str, list[str]] = {}
+
+    include_cli = bool(sources_requested & {"auto", "all", "cli"})
+    include_vscode = bool(sources_requested & {"auto", "all", "vscode"})
+    include_insiders = bool(sources_requested & {"all", "insiders"})
+    include_custom = bool(sources_requested & {"auto", "all", "dir"})
+
+    if include_cli:
+        cli_source, cli_versions = discover_via_vscode_cli(warnings, cli_executable=cli_executable)
+        sources.append(cli_source)
+
+    seen_dirs: set[Path] = set()
+
+    def scan_target(path_obj: Path, source_id: str, source_type: str) -> None:
+        try:
+            key = path_obj.resolve()
+        except OSError:
+            key = path_obj
+        if key in seen_dirs:
+            return
+        seen_dirs.add(key)
+        src_info, found = scan_extensions_directory(
+            path_obj, source_id=source_id, source_type=source_type, warnings=warnings, errors=errors
+        )
+        sources.append(src_info)
+        locations.extend(found)
+
+    if include_vscode:
+        scan_target(default_vscode_extensions_dir(), "vscode-default-dir", "VSCODE_DEFAULT_DIR")
+
+    if include_insiders:
+        scan_target(default_insiders_extensions_dir(), "vscode-insiders-dir", "VSCODE_INSIDERS_DIR")
+
+    if include_custom:
+        for idx, custom_dir in enumerate(custom_dirs, start=1):
+            scan_target(custom_dir, f"user-dir-{idx}", "USER_EXTENSIONS_DIR")
+
+    records = [extract_manifest_record(loc) for loc in locations]
+    inventory = finalize_inventory(
+        records=records,
+        sources=sources,
+        cli_versions=cli_versions,
+        warnings=warnings,
+        errors=errors,
+    )
+
+    if includes or excludes:
+        filtered = apply_include_exclude(inventory["extensions"], includes, excludes)
+        inventory["extensions"] = filtered
+        id_counts: dict[str, int] = {}
+        for rec in filtered:
+            eid = rec.get("extensionId") or ""
+            id_counts[eid] = id_counts.get(eid, 0) + 1
+        inventory["summary"]["totalDiscovered"] = len(filtered)
+        inventory["summary"]["uniqueExtensionIds"] = len({eid for eid in id_counts if eid})
+        inventory["summary"]["duplicateRecords"] = sum(c - 1 for c in id_counts.values() if c > 1)
+        inventory["summary"]["validManifests"] = sum(1 for r in filtered if r.get("manifestValid"))
+        inventory["summary"]["invalidManifests"] = len(filtered) - inventory["summary"]["validManifests"]
+        inventory["summary"]["importCandidates"] = sum(
+            1 for r in filtered if (r.get("compatibility") or {}).get("state") == "IMPORT_CANDIDATE"
+        )
+        inventory["summary"]["requiresHostCount"] = sum(
+            1 for r in filtered if (r.get("compatibility") or {}).get("state") == "REQUIRES_HOST"
+        )
+        inventory["summary"]["unsupportedCount"] = sum(
+            1 for r in filtered if (r.get("compatibility") or {}).get("state") == "UNSUPPORTED"
+        )
+        inventory["summary"]["unknownCount"] = sum(
+            1
+            for r in filtered
+            if (r.get("compatibility") or {}).get("state") in ("UNKNOWN", "DISCOVERED", "MANIFEST_VALID")
+        )
+
+    return inventory
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="capture-vscode-extensions.py",
+        description=(
+            "Read-only VS Code extension discovery and metadata capture tool for RKCC Studio. "
+            "Never executes extension JavaScript or installs third-party packages."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  python capture-vscode-extensions.py --dry-run --verbose\n"
+            "  python capture-vscode-extensions.py --source auto --output C:\\temp\\inventory.json\n"
+            "  python capture-vscode-extensions.py --source dir --extensions-dir D:\\ext --format csv --output D:\\ext.csv\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--source",
+        action="append",
+        help="Discovery sources (comma-separated or repeatable): auto, all, cli, vscode, insiders, dir.",
+    )
+    parser.add_argument(
+        "--extensions-dir",
+        action="append",
+        default=[],
+        help="Explicit VS Code or compatible extension directory to inspect read-only.",
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="Output inventory file path, or '-' to write raw payload to stdout.",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("json", "csv"),
+        default="json",
+        help="Output serialization format (default: json).",
+    )
+    parser.add_argument(
+        "--include",
+        action="append",
+        default=[],
+        help="Include only extensions matching ID/name/publisher glob or substring.",
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="Exclude extensions matching ID/name/publisher glob or substring.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Run discovery and classification without writing an inventory file.",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print per-source details, warnings, and per-extension classification summary.",
+    )
+    return parser
+
+
+def print_console_report(
+    inventory: dict[str, Any],
+    output_location: str,
+    dry_run: bool,
+    verbose: bool,
+    stream: Any = sys.stdout,
+) -> None:
+    summary = inventory["summary"]
+    sources = inventory["discoverySources"]
+    scanned_dirs = [s["location"] for s in sources if s["sourceType"] != "VSCODE_CLI" and s["available"]]
+    source_labels = [f"{s['sourceType']}({'ok' if s['available'] else 'unavailable'}:{s['discoveredCount']})" for s in sources]
+
+    print("RKCC Studio VS Code Extension Capture", file=stream)
+    print(f"  Discovery sources      : {', '.join(source_labels) if source_labels else 'none'}", file=stream)
+    print(f"  Scanned directories    : {', '.join(scanned_dirs) if scanned_dirs else 'none'}", file=stream)
+    print(f"  Extensions discovered  : {summary['totalDiscovered']}", file=stream)
+    print(f"  Valid manifests        : {summary['validManifests']}", file=stream)
+    print(f"  Invalid manifests      : {summary['invalidManifests']}", file=stream)
+    print(f"  Duplicate records      : {summary['duplicateRecords']}", file=stream)
+    print(f"  Requires host runtime  : {summary['requiresHostCount']}", file=stream)
+    print(f"  Declarative candidates : {summary['importCandidates']}", file=stream)
+    print(
+        f"  Inventory output       : {'DRY-RUN (not written)' if dry_run else output_location}",
+        file=stream,
+    )
+
+    if verbose:
+        for warn in inventory.get("warnings", []):
+            print(f"  [WARN] {warn}", file=stream)
+        for err in inventory.get("errors", []):
+            print(f"  [ERROR] {err}", file=stream)
+        for ext in inventory.get("extensions", []):
+            compat = ext.get("compatibility") or {}
+            contribs = ",".join(ext.get("detectedContributionPoints") or []) or "none"
+            print(
+                f"    - {ext['extensionId']}@{ext['version']} "
+                f"[{compat.get('state', 'UNKNOWN')} / {compat.get('primaryCategory', 'UNKNOWN')}] "
+                f"contributes={contribs}",
+                file=stream,
+            )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_arg_parser()
+    try:
+        args = parser.parse_args(argv)
+        sources_requested = parse_sources(args.source, args.extensions_dir)
+    except SystemExit as exc:
+        return int(exc.code) if isinstance(exc.code, int) else 2
+    except ValueError as exc:
+        print(f"Argument error: {exc}", file=sys.stderr)
+        return 2
+
+    custom_dirs = [Path(p).expanduser() for p in args.extensions_dir]
+    inventory = run_capture(
+        sources_requested=sources_requested,
+        custom_dirs=custom_dirs,
+        includes=args.include,
+        excludes=args.exclude,
+    )
+
+    if args.output == "-":
+        rendered = (
+            render_csv_inventory(inventory) if args.format == "csv" else render_json_inventory(inventory)
+        )
+        print_console_report(inventory, "-", args.dry_run, args.verbose, stream=sys.stderr)
+        sys.stdout.write(rendered)
+        return 0
+
+    if args.output:
+        output_path = Path(args.output).expanduser()
+    else:
+        output_path = default_inventory_output_path()
+        if args.format == "csv":
+            output_path = output_path.with_suffix(".csv")
+
+    if not args.dry_run:
+        try:
+            write_inventory_file(inventory, output_path, args.format)
+        except OSError as exc:
+            print(f"Failed to write inventory output {output_path}: {exc}", file=sys.stderr)
+            return 3
+
+    print_console_report(inventory, str(output_path), args.dry_run, args.verbose, stream=sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
