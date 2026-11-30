@@ -1,7 +1,9 @@
 package rkcc.studio.ui.components;
 
 import javafx.geometry.Pos;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -42,10 +44,11 @@ public final class StatusBar extends HBox {
     private final Label lineEndingLabel = new Label();
     private final Region lineEndingSeparator = createSeparator();
 
-    private final Label languageLabel = new Label();
+    private final Button languageButton = new Button();
     private final Region languageSeparator = createSeparator();
 
     private final Label themeLabel = new Label(StudioMetadata.THEME_NAME);
+    private Runnable onLanguageClicked;
 
     public StatusBar() {
         getStyleClass().add("status-bar");
@@ -63,15 +66,23 @@ public final class StatusBar extends HBox {
         indentLabel.getStyleClass().add("status-item");
         encodingLabel.getStyleClass().add("status-item");
         lineEndingLabel.getStyleClass().add("status-item");
-        languageLabel.getStyleClass().add("status-item-accent");
+        languageButton.getStyleClass().add("status-clickable-button");
+        languageButton.setMnemonicParsing(false);
+        languageButton.setTooltip(new Tooltip("Click to select Language Mode"));
+        languageButton.setOnAction(e -> {
+            if (onLanguageClicked != null) {
+                onLanguageClicked.run();
+            }
+        });
         themeLabel.getStyleClass().add("status-item-accent");
 
         for (Label fixed : new Label[]{
             fileStateLabel, caretLabel, metricsLabel, indentLabel,
-            encodingLabel, lineEndingLabel, languageLabel, themeLabel
+            encodingLabel, lineEndingLabel, themeLabel
         }) {
             fixed.setMinWidth(Region.USE_PREF_SIZE);
         }
+        languageButton.setMinWidth(Region.USE_PREF_SIZE);
 
         setWorkspaceName(null);
         clearDocumentMetrics();
@@ -97,10 +108,14 @@ public final class StatusBar extends HBox {
             lineEndingSeparator,
             lineEndingLabel,
             languageSeparator,
-            languageLabel,
+            languageButton,
             createSeparator(),
             themeLabel
         );
+    }
+
+    public void setOnLanguageClicked(Runnable handler) {
+        this.onLanguageClicked = handler;
     }
 
     public void setStatus(StatusLevel level, String message) {
@@ -121,6 +136,7 @@ public final class StatusBar extends HBox {
 
     public void updateDocumentMetrics(
         DocumentModel doc,
+        String languageDisplayName,
         int line,
         int column,
         int selectedChars,
@@ -149,8 +165,18 @@ public final class StatusBar extends HBox {
         lineEndingLabel.setText(doc.lineEnding().label());
         setItemVisible(lineEndingLabel, lineEndingSeparator, true);
 
-        languageLabel.setText(doc.languageMode().displayName());
-        setItemVisible(languageLabel, languageSeparator, true);
+        languageButton.setText(languageDisplayName != null ? languageDisplayName : doc.languageMode().displayName());
+        setNodeVisible(languageButton, languageSeparator, true);
+    }
+
+    public void updateDocumentMetrics(
+        DocumentModel doc,
+        int line,
+        int column,
+        int selectedChars,
+        String indentationSummary
+    ) {
+        updateDocumentMetrics(doc, doc != null ? doc.languageMode().displayName() : null, line, column, selectedChars, indentationSummary);
     }
 
     public void clearDocumentMetrics() {
@@ -160,12 +186,16 @@ public final class StatusBar extends HBox {
         setItemVisible(indentLabel, indentSeparator, false);
         encodingLabel.setText("UTF-8");
         setItemVisible(lineEndingLabel, lineEndingSeparator, false);
-        setItemVisible(languageLabel, languageSeparator, false);
+        setNodeVisible(languageButton, languageSeparator, false);
     }
 
     private static void setItemVisible(Label label, Region sep, boolean visible) {
-        label.setVisible(visible);
-        label.setManaged(visible);
+        setNodeVisible(label, sep, visible);
+    }
+
+    private static void setNodeVisible(javafx.scene.Node node, Region sep, boolean visible) {
+        node.setVisible(visible);
+        node.setManaged(visible);
         sep.setVisible(visible);
         sep.setManaged(visible);
     }

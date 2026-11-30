@@ -71,4 +71,40 @@ public interface EditorSurface {
 
     default void reloadExternalContent(String newText) {
     }
+
+    default void toggleBlockComment() {
+    }
+
+    default void deleteCurrentLine() {
+    }
+
+    default void insertLineAbove() {
+    }
+
+    default void insertLineBelow() {
+    }
+
+    default void jumpToMatchingBracket() {
+    }
+
+    default void foldCurrentBlock() {
+    }
+
+    default void unfoldCurrentBlock() {
+    }
+
+    default void foldAll() {
+    }
+
+    default void unfoldAll() {
+    }
+
+    default void trimTrailingWhitespace() {
+    }
+
+    default void convertIndentationToSpaces() {
+    }
+
+    default void convertIndentationToTabs() {
+    }
 }

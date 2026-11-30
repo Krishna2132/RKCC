@@ -81,6 +81,12 @@ public final class StudioApplication extends Application {
                     shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.FIND_IN_FILES);
                 } else if ("--quick-open".equals(arg)) {
                     shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.GO_TO_FILE);
+                } else if ("--split".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.SPLIT_EDITOR_HORIZONTAL);
+                } else if ("--snippets".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.INSERT_SNIPPET);
+                } else if ("--settings".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.OPEN_SETTINGS);
                 } else {
                     Path candidate = Path.of(arg).toAbsolutePath().normalize();
                     if (Files.isDirectory(candidate)) {

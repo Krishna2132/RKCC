@@ -5,6 +5,10 @@ import rkcc.studio.commands.StudioCommand;
 import rkcc.studio.editor.DocumentManager;
 import rkcc.studio.editor.DocumentModel;
 import rkcc.studio.editor.LanguageMode;
+import rkcc.studio.language.CodeSnippet;
+import rkcc.studio.language.LanguageDefinition;
+import rkcc.studio.language.LanguageRegistry;
+import rkcc.studio.language.SnippetRegistry;
 import rkcc.studio.workspace.WorkspaceManager;
 import rkcc.studio.workspace.WorkspaceModel;
 
@@ -47,6 +51,8 @@ public final class StudioExtensionContext {
     private final WorkspaceManager workspaceManager;
     private final DocumentManager documentManager;
     private final CommandRegistry commandRegistry;
+    private final LanguageRegistry languageRegistry;
+    private final SnippetRegistry snippetRegistry;
     private final List<Consumer<DocumentSnapshot>> documentChangeListeners = new CopyOnWriteArrayList<>();
     private final Map<String, LanguageMode> fileTypeAssociations = new ConcurrentHashMap<>();
 
@@ -55,9 +61,21 @@ public final class StudioExtensionContext {
         DocumentManager documentManager,
         CommandRegistry commandRegistry
     ) {
+        this(workspaceManager, documentManager, commandRegistry, new LanguageRegistry(), new SnippetRegistry());
+    }
+
+    public StudioExtensionContext(
+        WorkspaceManager workspaceManager,
+        DocumentManager documentManager,
+        CommandRegistry commandRegistry,
+        LanguageRegistry languageRegistry,
+        SnippetRegistry snippetRegistry
+    ) {
         this.workspaceManager = Objects.requireNonNull(workspaceManager, "workspaceManager must not be null");
         this.documentManager = Objects.requireNonNull(documentManager, "documentManager must not be null");
         this.commandRegistry = Objects.requireNonNull(commandRegistry, "commandRegistry must not be null");
+        this.languageRegistry = Objects.requireNonNull(languageRegistry, "languageRegistry must not be null");
+        this.snippetRegistry = Objects.requireNonNull(snippetRegistry, "snippetRegistry must not be null");
     }
 
     public WorkspaceModel currentWorkspace() {
@@ -104,5 +122,21 @@ public final class StudioExtensionContext {
             return Optional.empty();
         }
         return Optional.ofNullable(fileTypeAssociations.get(extensionWithoutDot.trim().toLowerCase()));
+    }
+
+    public void registerLanguage(LanguageDefinition definition) {
+        languageRegistry.registerLanguage(definition);
+    }
+
+    public void registerSnippet(CodeSnippet snippet) {
+        snippetRegistry.registerSnippet(snippet);
+    }
+
+    public LanguageRegistry languageRegistry() {
+        return languageRegistry;
+    }
+
+    public SnippetRegistry snippetRegistry() {
+        return snippetRegistry;
     }
 }

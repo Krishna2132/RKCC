@@ -31,12 +31,36 @@ public final class StudioCommands {
     public static final String REPLACE = "studio.edit.replace";
     public static final String FIND_IN_FILES = "studio.edit.findInFiles";
     public static final String TOGGLE_LINE_COMMENT = "studio.edit.toggleLineComment";
+    public static final String TOGGLE_BLOCK_COMMENT = "studio.edit.toggleBlockComment";
+    public static final String DELETE_LINE = "studio.edit.deleteLine";
+    public static final String INSERT_LINE_ABOVE = "studio.edit.insertLineAbove";
+    public static final String INSERT_LINE_BELOW = "studio.edit.insertLineBelow";
+    public static final String TRIM_TRAILING_WHITESPACE = "studio.edit.trimTrailingWhitespace";
+    public static final String CONVERT_INDENT_SPACES = "studio.edit.convertIndentSpaces";
+    public static final String CONVERT_INDENT_TABS = "studio.edit.convertIndentTabs";
+    public static final String INSERT_SNIPPET = "studio.edit.insertSnippet";
 
     public static final String EXPAND_SELECTION = "studio.selection.expand";
     public static final String SHRINK_SELECTION = "studio.selection.shrink";
     public static final String DUPLICATE_LINE = "studio.selection.duplicateLine";
     public static final String MOVE_LINE_UP = "studio.selection.moveLineUp";
     public static final String MOVE_LINE_DOWN = "studio.selection.moveLineDown";
+
+    public static final String JUMP_TO_BRACKET = "studio.go.matchingBracket";
+    public static final String FOLD_BLOCK = "studio.editor.fold";
+    public static final String UNFOLD_BLOCK = "studio.editor.unfold";
+    public static final String FOLD_ALL = "studio.editor.foldAll";
+    public static final String UNFOLD_ALL = "studio.editor.unfoldAll";
+    public static final String CHANGE_LANGUAGE_MODE = "studio.editor.changeLanguage";
+    public static final String TOGGLE_MINIMAP = "studio.view.toggleMinimap";
+    public static final String TOGGLE_WHITESPACE = "studio.view.toggleWhitespace";
+    public static final String TOGGLE_INDENT_GUIDES = "studio.view.toggleIndentGuides";
+    public static final String TOGGLE_STICKY_SCROLL = "studio.view.toggleStickyScroll";
+    public static final String SPLIT_EDITOR_HORIZONTAL = "studio.view.splitHorizontal";
+    public static final String SPLIT_EDITOR_VERTICAL = "studio.view.splitVertical";
+    public static final String OPEN_TO_SIDE = "studio.view.openToSide";
+    public static final String MOVE_TO_NEXT_GROUP = "studio.view.moveToNextGroup";
+    public static final String CLOSE_EDITOR_GROUP = "studio.view.closeGroup";
 
     public static final String COMMAND_PALETTE = "studio.view.commandPalette";
     public static final String VIEW_EXPLORER = "studio.view.explorer";

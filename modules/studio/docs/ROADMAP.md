@@ -20,14 +20,19 @@
 - Debounced `FileWatcherService` (`WatchService`) with safe reload and dirty-buffer conflict resolution.
 - `QuickFileSearchOverlay` (`Ctrl+P`), background `WorkspaceSearchPane` (`Ctrl+Shift+F`), dynamic `BreadcrumbBar`, `SessionPersistenceService`, and scoped `StudioExtensionContext`.
 
-## Milestone 04 — Syntax Highlighting, Language Server Protocol (LSP4J), Run & Integrated Terminal (Planned)
-- Language syntax highlighting and Jackson-backed JSON settings + `JavaCompiler` diagnostics integration.
-- LSP4J client wiring (`Go to Definition`, `Go to References`, `Go to Symbol`) for Java, C/C++, and Python.
-- Split Editor, Workspace Replace preview, real OS PTY integrated terminal (`Terminal` menu & dock), and Run/Debug configurations.
+## Milestone 04 — Advanced Code Editing, Syntax Highlighting & Extensible Language Support (Completed)
+- Extensible `LanguageRegistry`, `LanguageDetector` (extension, filename, shebang, manual override, Plain Text fallback), `HighlightingService`, and `SnippetRegistry`.
+- Fast single-pass `LexicalHighlighters` across 17 languages (`Java`, `Python`, `C`, `C++`, `JavaScript`, `TypeScript`, `HTML`, `CSS`, `JSON`, `XML`, `Markdown`, `SQL`, `Bash`, `PowerShell`, `YAML`, `Properties`, `Plain Text`) with Midnight Violet syntax palette and background stale-version cancellation.
+- Smart bracket matching, pair depth colorization, jump-to-bracket, automatic bracket/quote closing, selection wrapping, and Backspace pair deletion.
+- Language-aware indentation, line/block comments, delete/insert line operations, whitespace trimming, and tab/space indentation conversions.
+- Real code folding (`Fold`/`Unfold` blocks & All across Brace, Indentation, and Markdown), interactive `CodeMinimap`, viewport `EditorGuideCanvas`, `StickyScrollHeader`, clickable Status Bar `LanguagePickerOverlay`, `SnippetPickerOverlay`, and horizontal/vertical Split Editor Groups sharing synchronized `DocumentModel` state.
 
-## Milestone 05 — Git Integration (JGit) & Extension Ecosystem (Planned)
+## Milestone 05 — LSP4J, Diagnostics, Integrated Terminal & VS Code Extension Capture (Planned)
+- `JavaCompiler` diagnostics and LSP4J client wiring (`Go to Definition`, `Go to References`, `Go to Symbol`) for Java, C/C++, and Python.
+- Real OS PTY integrated terminal (`Terminal` menu & dock) and Run/Debug configurations.
 - JGit repository status, branch detection, and diff gutter (`Source Control`).
-- **VS Code Extension Capture & Manifest Compatibility**: Dedicated script for capturing VS Code extensions (supervisor requirement), Jackson-based manifest processing, local extension installation from `.vsix`, and compatible studio extension host runtime.
+- **VS Code Extension Capture & Manifest Compatibility**: Dedicated script for capturing VS Code extensions (supervisor requirement), JSON/TextMate grammar ingestion, local `.vsix` extension installation, and compatible studio extension host runtime.
+- Multi-file `Replace in Files` preview & batch undo.
 
 ## Future Specialized Integrations (Pending — Not Yet Implemented)
 - **Neovim RPC Integration (`rkcc.studio.neovim`)**: Embedded Neovim Msgpack-RPC integration leveraging the `EditorSurface` / `DocumentModel` abstraction.

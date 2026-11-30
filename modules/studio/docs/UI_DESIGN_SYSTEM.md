@@ -24,12 +24,22 @@ All tokens are defined in `src/main/resources/rkcc/studio/theme/midnight-violet.
 | Error | `-rkcc-error` | `#F87171` | Error status indicator |
 | Selection | `-rkcc-selection` | `#30283E` | Text selection, active list rows, pressed states |
 
-## 3. Milestone 03 Workbench Layout
+## 3. Milestone 04 Workbench Layout & Syntax Color System
 
-- **Top Header**: Integrated vector mark, 9-menu bar (`Add Folder to Workspace...`, `Find in Files`, `Go to File...`), active single/multi-root workspace badge (`project (+N)`), Command Palette button, Sidebar & Developer Dock toggles.
-- **Left Navigation**: `46px` vector `ActivityRail` + resizable/collapsible `SidebarPane` (`220px` min width, `Ctrl+B`) hosting:
-  - **Explorer (`ExplorerTreeView`)**: Open Editors list, compact Explorer toolbar (`New File`, `New Folder`, `Expand Folders`, `Collapse All`, `Reveal Active File`, `Show/Hide Hidden`, `Refresh`), lazy multi-root `TreeView` with type-specific Ikonli Codicons and drag-and-drop highlight borders.
-  - **Workspace Search (`WorkspaceSearchPane`)**: Query field with `Aa` / `ab` / `.*` toggles, include/exclude glob filters, progress indicator, and grouped match tree.
-- **Center Multi-Tab Workspace**: Tab strip with active `#A78BFA` top accent, dynamic `BreadcrumbBar` (`root > path > file.ext` with directory sibling menus), inline docked `FindReplaceBar` & `GoToLineBar`, centered `CommandPaletteOverlay`, and centered `QuickFileSearchOverlay` (`Ctrl+P`).
-- **Bottom Developer Dock**: Resizable/collapsible panel (`120px` min height, `Ctrl+J`) with `Problems`, `Output`, `Terminal`, and `Debug Console`.
-- **Dynamic Status Bar**: Non-truncating real workspace indicator, active file state, cursor/selection count, line/char totals, indentation, UTF-8 encoding, line ending (`LF`/`CRLF`), language mode, and theme name.
+- **Syntax Palette (`midnight-violet.css`)**:
+  - Keywords / Tags / Headings: `#C4B5FD` (bold)
+  - Strings / Characters: `#7DD3A5`
+  - Types / Classes: `#67D4D1`
+  - Functions / Attributes / JSON Keys: `#82AAFF`
+  - Numbers / Booleans: `#F6C177`
+  - Annotations / Escapes: `#FBBF24`
+  - Comments: `#858B9C` (italic)
+  - Operators: `#D8DEE9`
+  - Default Source Text: `#E4E4E7`
+- **Editor Surface Aids**:
+  - **Custom Gutter**: Right-aligned absolute or relative line numbers + `CHEVRON_DOWN`/`CHEVRON_RIGHT` fold toggles.
+  - **Interactive Minimap (`CodeMinimap`)**: Syntax-tinted compact `Canvas` overview with draggable `#A78BFA` viewport lens.
+  - **Sticky Scroll (`StickyScrollHeader`)**: Clickable enclosing class/method/section headers pinned cleanly below tabs.
+  - **Visual Guides (`EditorGuideCanvas`)**: Visible-paragraph indentation guides, optional column ruler, and space/tab/trailing whitespace glyphs.
+  - **Split Editor Groups (`EditorGroupPane`)**: Horizontal & vertical split dividers, independent tab headers (`Split Right`, `Split Down`, `Close Group`), and `#A78BFA` active-group top border accent.
+  - **Searchable Overlays**: `LanguagePickerOverlay` (clickable from Status Bar language button) and `SnippetPickerOverlay` (`Ctrl+Space`).

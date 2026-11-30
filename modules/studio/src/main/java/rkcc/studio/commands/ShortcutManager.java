@@ -52,6 +52,7 @@ public final class ShortcutManager {
         bindGlobal(StudioCommands.ZOOM_IN, new KeyCodeCombination(KeyCode.EQUALS, KeyCombination.SHORTCUT_DOWN));
         bindGlobal(StudioCommands.ZOOM_OUT, new KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN));
         bindGlobal(StudioCommands.ZOOM_RESET, new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN));
+        bindGlobal(StudioCommands.SPLIT_EDITOR_HORIZONTAL, new KeyCodeCombination(KeyCode.BACK_SLASH, KeyCombination.SHORTCUT_DOWN));
         bindGlobal(StudioCommands.FULL_SCREEN, new KeyCodeCombination(KeyCode.F11));
         bindGlobal(StudioCommands.CLOSE_POPUP, new KeyCodeCombination(KeyCode.ESCAPE));
 
@@ -64,9 +65,15 @@ public final class ShortcutManager {
         bindEditor(StudioCommands.PASTE, new KeyCodeCombination(KeyCode.V, KeyCombination.SHORTCUT_DOWN));
         bindEditor(StudioCommands.SELECT_ALL, new KeyCodeCombination(KeyCode.A, KeyCombination.SHORTCUT_DOWN));
         bindEditor(StudioCommands.TOGGLE_LINE_COMMENT, new KeyCodeCombination(KeyCode.SLASH, KeyCombination.SHORTCUT_DOWN));
+        bindEditor(StudioCommands.TOGGLE_BLOCK_COMMENT, new KeyCodeCombination(KeyCode.SLASH, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
         bindEditor(StudioCommands.DUPLICATE_LINE, new KeyCodeCombination(KeyCode.D, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
         bindEditor(StudioCommands.MOVE_LINE_UP, new KeyCodeCombination(KeyCode.UP, KeyCombination.ALT_DOWN));
         bindEditor(StudioCommands.MOVE_LINE_DOWN, new KeyCodeCombination(KeyCode.DOWN, KeyCombination.ALT_DOWN));
+        bindEditor(StudioCommands.DELETE_LINE, new KeyCodeCombination(KeyCode.K, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
+        bindEditor(StudioCommands.INSERT_LINE_ABOVE, new KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
+        bindEditor(StudioCommands.INSERT_LINE_BELOW, new KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN));
+        bindEditor(StudioCommands.JUMP_TO_BRACKET, new KeyCodeCombination(KeyCode.BACK_SLASH, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
+        bindEditor(StudioCommands.INSERT_SNIPPET, new KeyCodeCombination(KeyCode.SPACE, KeyCombination.SHORTCUT_DOWN));
     }
 
     private final Map<KeyCombination, String> explorerScopedBindings = new LinkedHashMap<>();

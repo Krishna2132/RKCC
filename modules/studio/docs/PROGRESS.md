@@ -7,22 +7,28 @@
 **Status**: Completed (Approved)
 
 ## Milestone 03 — Advanced File Explorer & Intelligent Workspace Management
-**Status**: Completed (awaiting user review before Milestone 04)
+**Status**: Completed (Approved)
+
+## Milestone 04 — Advanced Code Editing, Syntax Highlighting & Extensible Language Support
+**Status**: Completed (awaiting user review before Milestone 05)
 
 ### Completed Deliverables
-- [x] Verified Git branch (`krishna/code-editor`), remotes (`origin` + `upstream`), and launched Milestone 02 baseline prior to changes.
-- [x] Multi-root workspace lifecycle (`WorkspaceModel`, `WorkspaceManager`) with Open Folder, Add Folder to Workspace, Remove Folder without disk deletion, Close Workspace, and dirty-state switch confirmations.
-- [x] Lazy hierarchical `ExplorerTreeView` supporting folders-first alphabetical sorting, hidden-file toggle, file-type & folder Codicons, active file highlight, tooltips, keyboard navigation, and Open Editors sync.
-- [x] Real Java NIO `FileOperationService` (`New File`, `New Folder`, `Duplicate`, `Rename`, `Copy`, `Cut`, `Paste`, `Delete` via Recycle Bin with fallback confirmation), Windows filename & reserved-name validation, and open-tab rebasing on rename/move.
-- [x] Internal drag-and-drop (Move / Ctrl-Copy with valid/invalid border feedback & descendant guard) plus external OS file/folder drop handling.
-- [x] Debounced `FileWatcherService` (`WatchService`) synchronizing Explorer and handling clean reloads vs dirty-edit conflict dialogs.
-- [x] Quick File Search (`Ctrl+P` / `QuickFileSearchOverlay`), background Workspace Text Search (`Ctrl+Shift+F` / `WorkspaceSearchPane` with regex, whole word, case sensitivity, globs, progress, cancellation), and dynamic `BreadcrumbBar`.
-- [x] `SessionPersistenceService` saving/restoring workspace roots, open files, cursor offsets, sidebar/dock layout, window size, and preferences under `~/.rkcc-studio/session.properties`.
-- [x] Scoped `StudioExtensionContext` boundary exposing read-only workspace/document snapshots and command registration.
-- [x] Expanded JUnit 5 + JavaFX test suite (`34` passing tests via `mvn clean verify`) and live visual inspection (`mvn javafx:run`), fixing mnemonic `_` parsing in Open Editors/Breadcrumbs, FX-thread workspace listener race, StatusBar label truncation, and Explorer toolbar spacing; screenshots stored under `docs/screenshots/milestone-03/`.
-- [x] Updated documentation and added `docs/WORKSPACE_MANAGEMENT.md`.
+- [x] Verified Git state and created continuation branch `krishna/editor-workspace` preserving `krishna/code-editor` (`2f7a9f5`) and Pull Request #3 untouched.
+- [x] Extensible language architecture (`LanguageRegistry`, `LanguageDefinition`, `LanguageDetector`, `HighlightingService`, `CommentConfiguration`, `BracketConfiguration`, `LanguageConfiguration`, `SnippetRegistry`) supporting 17 built-in languages plus extension registration via `StudioExtensionContext`.
+- [x] Fast single-pass `LexicalHighlighters` + Midnight Violet syntax CSS palette (`syn-*`) with background offloading (`>60k` chars), stale-version cancellation, and comment/string false-highlight protection.
+- [x] Searchable `LanguagePickerOverlay` accessible from the clickable `StatusBar` language badge and `View > Change Language Mode...`.
+- [x] Lexical-aware smart bracket matching (`()`, `[]`, `{}`), unmatched indicators, bracket pair colorization, `Jump to Matching Bracket`, automatic bracket/quote closing, selection wrapping, overtype skipping, and safe Backspace pair removal.
+- [x] Language-aware indentation, `Toggle Line Comment`, `Toggle Block Comment`, `Delete Line`, `Insert Line Above/Below`, `Trim Trailing Whitespace`, and `Convert Indentation to Spaces/Tabs`.
+- [x] Non-destructive RichTextFX gutter code folding (`Fold`/`Unfold` blocks & All for Brace, Python indentation, and Markdown headings).
+- [x] Lightweight interactive Canvas minimap (`CodeMinimap`) with syntax color sampling, viewport lens drag-scrolling, width/toggle settings, and strided rendering for 10k+ line files.
+- [x] Genuine horizontal and vertical Split Editor Groups (`EditorWorkspacePane`, `EditorGroupPane`) supporting multiple documents side-by-side and synchronized shared `DocumentModel` views with independent scroll/carets.
+- [x] Searchable language-scoped `SnippetPickerOverlay` (`Ctrl+Space`) for Java, Python, C, C++, and HTML with indent preservation and placeholder stops.
+- [x] `StickyScrollHeader` (for supported brace/Python/Markdown structures) and viewport-only `EditorGuideCanvas` (indentation guides, optional column ruler, trailing/all whitespace rendering).
+- [x] Expanded persisted `SettingsView` with typography, spacing, ruler, folding, minimap, guide, and `Restore Defaults` controls.
+- [x] Automated JUnit 5 + JavaFX UI + 100/1k/10k benchmark tests (`46` passing tests via `mvn clean verify`) and live application screenshots captured under `docs/screenshots/milestone-04/` (fixing `SizeTracker`/`EditorGuideCanvas` pre-layout NPE and `SettingsView` button/combobox Midnight Violet contrast).
+- [x] Created `LANGUAGE_SUPPORT.md`, `SYNTAX_HIGHLIGHTING.md`, `EDITOR_ARCHITECTURE.md`, `EXTENSION_COMPATIBILITY.md`, `PERFORMANCE_REPORT.md`, and updated all milestone tracking docs.
 
-### Upcoming Milestones
-- [ ] Milestone 04 — Syntax Highlighting, `JavaCompiler` Diagnostics, LSP4J, Run Configurations & Integrated PTY Terminal
-- [ ] Milestone 05 — JGit Source Control & Extension Ecosystem (including supervisor's VS Code extension capture script)
-- [ ] Future Milestones — Neovim RPC Integration & Supervisor Reverse-Engineering Requirement
+### Pending / Remaining TODO Tasks (Honest Scope Boundaries)
+- [ ] **Multi-Cursor Editing (`Add Cursor Above/Below`, `Select Next/All Occurrences`)**: Pending — deferred honestly because RichTextFX `0.11.7` binds `CodeArea` to a single `CaretSelectionBind`; reliable multi-caret rendering requires custom skin/caret layers or alternate backend.
+- [ ] **Milestone 05 — `JavaCompiler` Diagnostics, LSP4J, PTY Terminal, JGit, Multi-file Replace & VS Code Extension Capture Script**
+- [ ] **Future Milestones — Neovim Msgpack-RPC Adapter (`EditorSurface`) & Supervisor Reverse-Engineering Requirement**

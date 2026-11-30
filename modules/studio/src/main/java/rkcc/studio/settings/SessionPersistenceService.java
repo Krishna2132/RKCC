@@ -65,6 +65,39 @@ public final class SessionPersistenceService {
             }
         }
 
+        SessionState.EditorPreferenceSnapshot advDefaults = SessionState.EditorPreferenceSnapshot.defaults();
+        EditorPreferences.WhitespaceMode wsMode;
+        try {
+            wsMode = EditorPreferences.WhitespaceMode.valueOf(
+                props.getProperty("pref.whitespaceMode", advDefaults.whitespaceMode().name()));
+        } catch (IllegalArgumentException ex) {
+            wsMode = advDefaults.whitespaceMode();
+        }
+        String fontFamily = props.getProperty("pref.fontFamily", advDefaults.fontFamily());
+        if (fontFamily == null || fontFamily.isBlank()) {
+            fontFamily = advDefaults.fontFamily();
+        }
+
+        SessionState.EditorPreferenceSnapshot editorPrefs = new SessionState.EditorPreferenceSnapshot(
+            fontFamily.trim(),
+            parseDouble(props.getProperty("pref.lineSpacing"), advDefaults.lineSpacing(), 1.0, 1.8),
+            Boolean.parseBoolean(props.getProperty("pref.showLineNumbers", String.valueOf(advDefaults.showLineNumbers()))),
+            Boolean.parseBoolean(props.getProperty("pref.relativeLineNumbers", String.valueOf(advDefaults.relativeLineNumbers()))),
+            Boolean.parseBoolean(props.getProperty("pref.highlightCurrentLine", String.valueOf(advDefaults.highlightCurrentLine()))),
+            (int) parseDouble(props.getProperty("pref.columnRuler"), advDefaults.columnRuler(), 0, 200),
+            Boolean.parseBoolean(props.getProperty("pref.minimapEnabled", String.valueOf(advDefaults.minimapEnabled()))),
+            (int) parseDouble(props.getProperty("pref.minimapWidth"), advDefaults.minimapWidth(), 72, 180),
+            Boolean.parseBoolean(props.getProperty("pref.codeFolding", String.valueOf(advDefaults.codeFoldingEnabled()))),
+            Boolean.parseBoolean(props.getProperty("pref.bracketMatching", String.valueOf(advDefaults.bracketMatchingEnabled()))),
+            Boolean.parseBoolean(props.getProperty("pref.bracketColorization", String.valueOf(advDefaults.bracketColorizationEnabled()))),
+            Boolean.parseBoolean(props.getProperty("pref.autoCloseBrackets", String.valueOf(advDefaults.autoCloseBracketsEnabled()))),
+            Boolean.parseBoolean(props.getProperty("pref.autoIndent", String.valueOf(advDefaults.autoIndentEnabled()))),
+            wsMode,
+            Boolean.parseBoolean(props.getProperty("pref.indentGuides", String.valueOf(advDefaults.indentGuidesEnabled()))),
+            Boolean.parseBoolean(props.getProperty("pref.stickyScroll", String.valueOf(advDefaults.stickyScrollEnabled()))),
+            Boolean.parseBoolean(props.getProperty("pref.snippetsEnabled", String.valueOf(advDefaults.snippetSuggestionsEnabled())))
+        );
+
         return new SessionState(
             workspaces,
             openFiles,
@@ -82,7 +115,8 @@ public final class SessionPersistenceService {
             (int) parseDouble(props.getProperty("pref.tabWidth"), fallback.tabWidth(), 2, 8),
             Boolean.parseBoolean(props.getProperty("pref.insertSpaces", "true")),
             Boolean.parseBoolean(props.getProperty("pref.autoSave", "false")),
-            Boolean.parseBoolean(props.getProperty("pref.showHiddenFiles", "false"))
+            Boolean.parseBoolean(props.getProperty("pref.showHiddenFiles", "false")),
+            editorPrefs
         );
     }
 
@@ -108,6 +142,25 @@ public final class SessionPersistenceService {
         props.setProperty("pref.insertSpaces", String.valueOf(state.insertSpaces()));
         props.setProperty("pref.autoSave", String.valueOf(state.autoSave()));
         props.setProperty("pref.showHiddenFiles", String.valueOf(state.showHiddenFiles()));
+
+        SessionState.EditorPreferenceSnapshot adv = state.editorPrefs();
+        props.setProperty("pref.fontFamily", adv.fontFamily());
+        props.setProperty("pref.lineSpacing", String.valueOf(adv.lineSpacing()));
+        props.setProperty("pref.showLineNumbers", String.valueOf(adv.showLineNumbers()));
+        props.setProperty("pref.relativeLineNumbers", String.valueOf(adv.relativeLineNumbers()));
+        props.setProperty("pref.highlightCurrentLine", String.valueOf(adv.highlightCurrentLine()));
+        props.setProperty("pref.columnRuler", String.valueOf(adv.columnRuler()));
+        props.setProperty("pref.minimapEnabled", String.valueOf(adv.minimapEnabled()));
+        props.setProperty("pref.minimapWidth", String.valueOf(adv.minimapWidth()));
+        props.setProperty("pref.codeFolding", String.valueOf(adv.codeFoldingEnabled()));
+        props.setProperty("pref.bracketMatching", String.valueOf(adv.bracketMatchingEnabled()));
+        props.setProperty("pref.bracketColorization", String.valueOf(adv.bracketColorizationEnabled()));
+        props.setProperty("pref.autoCloseBrackets", String.valueOf(adv.autoCloseBracketsEnabled()));
+        props.setProperty("pref.autoIndent", String.valueOf(adv.autoIndentEnabled()));
+        props.setProperty("pref.whitespaceMode", adv.whitespaceMode().name());
+        props.setProperty("pref.indentGuides", String.valueOf(adv.indentGuidesEnabled()));
+        props.setProperty("pref.stickyScroll", String.valueOf(adv.stickyScrollEnabled()));
+        props.setProperty("pref.snippetsEnabled", String.valueOf(adv.snippetSuggestionsEnabled()));
 
         for (var entry : state.cursorOffsets().entrySet()) {
             props.setProperty("cursor." + entry.getKey(), String.valueOf(entry.getValue()));

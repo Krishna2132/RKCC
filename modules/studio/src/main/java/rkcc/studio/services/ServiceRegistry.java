@@ -5,6 +5,10 @@ import rkcc.studio.commands.ShortcutManager;
 import rkcc.studio.editor.DocumentManager;
 import rkcc.studio.extensions.ExtensionCatalogService;
 import rkcc.studio.extensions.StudioExtensionContext;
+import rkcc.studio.language.HighlightingService;
+import rkcc.studio.language.LanguageDetector;
+import rkcc.studio.language.LanguageRegistry;
+import rkcc.studio.language.SnippetRegistry;
 import rkcc.studio.search.QuickFileSearchService;
 import rkcc.studio.search.WorkspaceSearchService;
 import rkcc.studio.settings.EditorPreferences;
@@ -39,6 +43,10 @@ public final class ServiceRegistry {
     private final StudioExtensionContext extensionContext;
     private final NotificationService notificationService;
     private final ThemeManager themeManager;
+    private final LanguageRegistry languageRegistry;
+    private final LanguageDetector languageDetector;
+    private final HighlightingService highlightingService;
+    private final SnippetRegistry snippetRegistry;
 
     public ServiceRegistry(
         StudioSettings settings,
@@ -110,8 +118,12 @@ public final class ServiceRegistry {
         this.notificationService = Objects.requireNonNull(
             notificationService, "notificationService must not be null");
         this.themeManager = Objects.requireNonNull(themeManager, "themeManager must not be null");
+        this.languageRegistry = new LanguageRegistry();
+        this.languageDetector = new LanguageDetector(this.languageRegistry);
+        this.highlightingService = new HighlightingService();
+        this.snippetRegistry = new SnippetRegistry();
         this.extensionContext = new StudioExtensionContext(
-            workspaceManager, documentManager, commandRegistry);
+            workspaceManager, documentManager, commandRegistry, this.languageRegistry, this.snippetRegistry);
     }
 
     public static ServiceRegistry createDefault() {
@@ -191,5 +203,21 @@ public final class ServiceRegistry {
 
     public ThemeManager themeManager() {
         return themeManager;
+    }
+
+    public LanguageRegistry languageRegistry() {
+        return languageRegistry;
+    }
+
+    public LanguageDetector languageDetector() {
+        return languageDetector;
+    }
+
+    public HighlightingService highlightingService() {
+        return highlightingService;
+    }
+
+    public SnippetRegistry snippetRegistry() {
+        return snippetRegistry;
     }
 }

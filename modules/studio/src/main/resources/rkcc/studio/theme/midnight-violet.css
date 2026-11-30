@@ -891,7 +891,51 @@
 .studio-combo {
     -fx-background-color: -rkcc-bg-editor;
     -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
     -fx-text-fill: -rkcc-text-primary;
+}
+
+.studio-combo .list-cell {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-text-fill: -rkcc-text-primary;
+}
+
+.studio-combo .list-view .list-cell:hover,
+.studio-combo .list-view .list-cell:selected {
+    -fx-background-color: -rkcc-selection;
+    -fx-text-fill: -rkcc-accent-secondary;
+}
+
+.studio-combo .text-input {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-text-fill: -rkcc-text-primary;
+}
+
+.studio-combo .arrow-button {
+    -fx-background-color: -rkcc-bg-toolbar;
+}
+
+.studio-combo .arrow {
+    -fx-background-color: -rkcc-text-secondary;
+}
+
+.secondary-button {
+    -fx-background-color: -rkcc-bg-toolbar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-font-size: 12px;
+    -fx-padding: 5 12 5 12;
+    -fx-cursor: hand;
+}
+
+.secondary-button:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-border-color: -rkcc-accent-primary;
 }
 
 /* Minimal status bar */
@@ -1236,4 +1280,154 @@
 .search-progress {
     -fx-accent: -rkcc-accent-primary;
     -fx-control-inner-background: -rkcc-bg-editor;
+}
+
+/* =========================================================================
+   Milestone 04: Syntax Palette, Gutter Folding, Sticky Scroll, Minimap & Groups
+   ========================================================================= */
+
+.studio-code-area .syn-plain { -fx-fill: #E4E4E7; }
+.studio-code-area .syn-keyword { -fx-fill: #C4B5FD; -fx-font-weight: bold; }
+.studio-code-area .syn-type { -fx-fill: #67D4D1; }
+.studio-code-area .syn-string { -fx-fill: #7DD3A5; }
+.studio-code-area .syn-char { -fx-fill: #7DD3A5; }
+.studio-code-area .syn-escape { -fx-fill: #FBBF24; }
+.studio-code-area .syn-number { -fx-fill: #F6C177; }
+.studio-code-area .syn-boolean { -fx-fill: #F6C177; -fx-font-weight: bold; }
+.studio-code-area .syn-comment { -fx-fill: #858B9C; -fx-font-style: italic; }
+.studio-code-area .syn-operator { -fx-fill: #D8DEE9; }
+.studio-code-area .syn-annotation { -fx-fill: #FBBF24; }
+.studio-code-area .syn-function { -fx-fill: #82AAFF; }
+.studio-code-area .syn-class { -fx-fill: #67D4D1; -fx-font-weight: bold; }
+.studio-code-area .syn-tag { -fx-fill: #C4B5FD; }
+.studio-code-area .syn-attribute { -fx-fill: #82AAFF; }
+.studio-code-area .syn-heading { -fx-fill: #C4B5FD; -fx-font-weight: bold; }
+.studio-code-area .syn-json-key { -fx-fill: #82AAFF; }
+.studio-code-area .syn-error { -fx-fill: #F87171; }
+
+/* Bracket matching & pair colorization */
+.studio-code-area .bracket-match {
+    -rtfx-background-color: rgba(167, 139, 250, 0.34);
+    -rtfx-border-stroke-color: #C4B5FD;
+    -rtfx-border-stroke-width: 1px;
+}
+
+.studio-code-area .bracket-unmatched {
+    -rtfx-background-color: rgba(248, 113, 113, 0.30);
+    -fx-fill: #F87171;
+}
+
+.studio-code-area .bracket-depth-0 { -fx-fill: #F6C177; }
+.studio-code-area .bracket-depth-1 { -fx-fill: #C4B5FD; }
+.studio-code-area .bracket-depth-2 { -fx-fill: #67D4D1; }
+.studio-code-area .bracket-depth-3 { -fx-fill: #82AAFF; }
+
+.studio-code-area .ws-trailing {
+    -rtfx-background-color: rgba(248, 113, 113, 0.22);
+}
+
+/* RichTextFX collapsed fold paragraphs & custom editor gutter */
+.studio-code-area .collapse {
+    visibility: collapse;
+    -fx-max-height: 0;
+    -fx-pref-height: 0;
+    -fx-padding: 0;
+}
+
+.studio-code-area.caret-line-highlight .paragraph-box:has-caret {
+    -fx-background-color: rgba(37, 40, 51, 0.55);
+}
+
+.editor-gutter-row {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-padding: 0 6 0 8;
+}
+
+.editor-gutter-lineno {
+    -fx-text-fill: #676B79;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12px;
+}
+
+.editor-gutter-lineno-active {
+    -fx-text-fill: -rkcc-accent-secondary;
+    -fx-font-weight: bold;
+}
+
+.editor-fold-toggle {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0 2 0 2;
+    -fx-cursor: hand;
+}
+
+.editor-fold-toggle .ikonli-font-icon {
+    -fx-icon-color: #676B79;
+    -fx-icon-size: 11px;
+}
+
+.editor-fold-toggle:hover .ikonli-font-icon,
+.editor-fold-toggle-collapsed .ikonli-font-icon {
+    -fx-icon-color: -rkcc-accent-secondary;
+}
+
+/* Sticky Scroll header */
+.sticky-scroll-header {
+    -fx-background-color: #161820;
+    -fx-border-color: transparent transparent -rkcc-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.sticky-scope-row {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 11.5px;
+    -fx-padding: 2 12 2 12;
+    -fx-cursor: hand;
+    -fx-alignment: CENTER_LEFT;
+}
+
+.sticky-scope-row:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-text-fill: -rkcc-accent-secondary;
+}
+
+/* Interactive Minimap */
+.editor-minimap-pane {
+    -fx-background-color: #14161D;
+    -fx-border-color: transparent transparent transparent -rkcc-border;
+    -fx-border-width: 0 0 0 1;
+}
+
+/* Split Editor Groups */
+.editor-group-pane {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 0;
+}
+
+.editor-group-focused .editor-tabs-container {
+    -fx-border-color: transparent transparent -rkcc-accent-primary transparent;
+}
+
+.editor-group-split .split-pane-divider {
+    -fx-background-color: -rkcc-border;
+    -fx-padding: 1;
+}
+
+.status-clickable-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -rkcc-accent-secondary;
+    -fx-font-size: 11px;
+    -fx-padding: 1 5 1 5;
+    -fx-background-radius: 3;
+    -fx-cursor: hand;
+}
+
+.status-clickable-button:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-text-fill: -rkcc-text-primary;
 }

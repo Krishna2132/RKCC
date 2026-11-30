@@ -111,3 +111,40 @@
 - **Workspace Replace**: Intentionally marked `Pending` inside `WorkspaceSearchPane` until safe multi-file diff preview and batch undo are built in Milestone 04.
 - **Agent Desktop Isolation**: Interactive mouse drag-and-drop and native OS `DirectoryChooser`/`Desktop.moveToTrash` prompts were verified via unit tests and headless/FX runtime APIs (`mvn clean verify` + live `mvn javafx:run` screenshots); end-user interactive desktop inspection requires running `mvn javafx:run` locally.
 - **Upcoming Scope**: Syntax highlighting, `JavaCompiler` diagnostics, LSP4J, PTY Terminal, JGit, `.vsix` runtime + VS Code capture script, and Neovim RPC remain planned for Milestones 04–05+.
+
+---
+
+## Milestone 04 — Advanced Code Editing, Syntax Highlighting & Intelligent Language Support
+
+- **Milestone**: 04
+- **Branch**: `krishna/editor-workspace` (created from `krishna/code-editor` `2f7a9f5` preserving PR #3)
+- **Start Time**: `2026-11-30T01:31:48+05:30`
+- **End Time**: `2026-11-30T09:58:50+05:30`
+- **Elapsed Wall-Clock Span**: 8 hours 27 minutes 2 seconds (spanning server restart/resumption)
+
+### Implemented Features
+1. **Extensible Language Architecture (`rkcc.studio.language`)**:
+   - Implemented `LanguageDefinition`, `LanguageRegistry`, `LanguageDetector`, `HighlightingService`, `CommentConfiguration`, `BracketConfiguration`, `LanguageConfiguration`, and `SnippetRegistry`.
+   - Added automatic detection for 17 languages (`Java`, `Python`, `C`, `C++`, `JavaScript`, `TypeScript`, `HTML`, `CSS`, `JSON`, `XML`, `Markdown`, `SQL`, `Bash`, `PowerShell`, `YAML`, `Properties`, `Plain Text`) via extensions, filenames, shebangs, manual overrides (`LanguagePickerOverlay` on Status Bar), and `Plain Text` fallback.
+2. **Real Lexical Highlighting & Midnight Violet Syntax Palette**:
+   - Built fast single-pass `O(N)` `LexicalHighlighters` covering keywords, types, strings, char literals, escape sequences, numbers, booleans, comments, operators, annotations, functions, class names, tags, attributes, Markdown headings, and JSON keys.
+   - Added background tokenization (`>60k` chars) with stale-version cancellation and layered `StyleSpanMerger` so syntax colors stay visible during Find/Replace and bracket highlighting.
+3. **Smart Brackets, Auto-Closing, Editing, Folding & Visual Aids**:
+   - Built `BracketMatcher` (paired highlight, unmatched highlight, `Jump to Matching Bracket`, depth colorization ignoring comments/strings) and `AutoClosingEditHelper` (auto-pair `(`, `[`, `{`, `"`, `'`, `` ` ``, selection wrapping, overtype skipping, Backspace pair removal, Enter-between-braces expansion).
+   - Expanded `TextEditOperations` and `RichTextEditorSurface` with `Toggle Block Comment`, `Delete Line`, `Insert Line Above/Below`, `Trim Trailing Whitespace`, `Convert Indentation to Spaces/Tabs`, and non-destructive gutter code folding (`BRACE`, `INDENTATION`, `MARKDOWN_HEADING`).
+   - Built `CodeMinimap` (interactive Canvas minimap with syntax colors & drag scroll), `StickyScrollHeader` (`StructureNavigator`), and viewport-only `EditorGuideCanvas` (indentation guides, column ruler, trailing/all whitespace glyphs).
+4. **Split Editor Groups, Snippets & Persisted Settings**:
+   - Refactored `EditorWorkspacePane` + `EditorGroupPane` for genuine horizontal/vertical split views with synchronized shared `DocumentModel` state and safe last-view close prompts.
+   - Built `SnippetPickerOverlay` (`Ctrl+Space`) for Java, Python, C, C++, and HTML, plus expanded `SettingsView` with bidirectional `EditorPreferences` & `SessionPersistenceService` round-trip persistence.
+
+### Testing & Verification Results
+- `mvn -o -f modules/studio/pom.xml clean verify`: **Passed** (`46` tests run across `20` test classes, `0` failures, `0` errors, `0` skipped — includes `LanguageAndSyntaxTest`, `BracketFoldingStructureTest`, `EditorEditingAndSnippetsTest`, `SplitEditorAndUiIntegrationTest`, and `PerformanceMeasurementTest`, plus all Milestone 01–03 suites).
+- Real Measured Benchmarks (`PerformanceMeasurementTest`):
+  - `100 lines` (`2,814 chars`): tokenize `0.913 ms`, fold `0.379 ms`, bracket `1.233 ms`, search `0.160 ms`
+  - `1,000 lines` (`30,974 chars`): tokenize `4.637 ms`, fold `2.460 ms`, bracket `2.783 ms`, search `1.269 ms`
+  - `10,000 lines` (`318,634 chars`): tokenize `23.375 ms`, fold `8.784 ms`, bracket `14.944 ms`, search `6.453 ms`
+- `mvn -o -f modules/studio/pom.xml javafx:run`: **Passed** — captured and inspected 5 real screenshots under `docs/screenshots/milestone-04/`; fixed pre-layout `SizeTracker`/`EditorGuideCanvas` exception during folding and `SettingsView` button/combobox contrast.
+
+### Known Limitations & Pending Tasks
+- **Multi-Cursor Editing (`Pending`)**: Deferred honestly because RichTextFX `0.11.7` `CodeArea` supports a single `CaretSelectionBind`; documented in `EDITOR_ARCHITECTURE.md` and `PROGRESS.md`.
+- **Semantic Analysis, Terminal & JGit**: `JavaCompiler` diagnostics, LSP4J, PTY Terminal, JGit, and the supervisor's VS Code extension capture script remain scheduled for Milestone 05.

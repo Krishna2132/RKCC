@@ -24,11 +24,14 @@ import rkcc.studio.editor.DocumentModel;
 import rkcc.studio.extensions.ExtensionEntry;
 import rkcc.studio.services.NotificationService;
 import rkcc.studio.services.ServiceRegistry;
+import rkcc.studio.settings.EditorPreferences;
 import rkcc.studio.settings.SessionState;
 import rkcc.studio.settings.StudioSettings;
 import rkcc.studio.ui.components.BreadcrumbBar;
 import rkcc.studio.ui.components.CommandPaletteOverlay;
+import rkcc.studio.ui.components.LanguagePickerOverlay;
 import rkcc.studio.ui.components.QuickFileSearchOverlay;
+import rkcc.studio.ui.components.SnippetPickerOverlay;
 import rkcc.studio.ui.components.StatusBar;
 import rkcc.studio.ui.editor.RichTextEditorSurface;
 import rkcc.studio.ui.layout.ActivityRail;
@@ -85,6 +88,8 @@ public final class MainShell extends StackPane {
     private final WorkspaceSearchPane workspaceSearchPane;
     private final CommandPaletteOverlay commandPalette;
     private final QuickFileSearchOverlay quickFileSearchOverlay;
+    private final LanguagePickerOverlay languagePickerOverlay;
+    private final SnippetPickerOverlay snippetPickerOverlay;
     private final FileWatcherService fileWatcherService;
     private final Set<Path> suppressedWatchPaths = Collections.synchronizedSet(new HashSet<>());
     private final ScheduledExecutorService watchSuppressionScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -110,6 +115,7 @@ public final class MainShell extends StackPane {
         getStyleClass().add("studio-shell");
 
         this.statusBar = new StatusBar();
+        this.statusBar.setOnLanguageClicked(this::openLanguagePicker);
         notifications.setStatusSink((level, msg) -> statusBar.setStatus(mapLevel(level), msg));
 
         this.welcomeView = new WelcomeView(
@@ -130,6 +136,9 @@ public final class MainShell extends StackPane {
             documentManager,
             services.preferences(),
             services.commandRegistry(),
+            services.languageDetector(),
+            services.highlightingService(),
+            services.snippetRegistry(),
             this::syncShellState,
             this::saveDocument,
             this::handleAutoSaveOnFocusLoss,
@@ -195,6 +204,20 @@ public final class MainShell extends StackPane {
             this::openFilePath,
             () -> editorWorkspace.activeEditorSurface().ifPresent(RichTextEditorSurface::requestEditorFocus)
         );
+        this.languagePickerOverlay = new LanguagePickerOverlay(
+            services.languageRegistry(),
+            () -> activeEditorDoc()
+                .map(doc -> services.languageDetector().detect(doc.filePath(), doc.currentText(), null))
+                .orElse(services.languageRegistry().plainText()),
+            this::applySelectedLanguageOverride,
+            () -> editorWorkspace.activeEditorSurface().ifPresent(RichTextEditorSurface::requestEditorFocus)
+        );
+        this.snippetPickerOverlay = new SnippetPickerOverlay(
+            services.snippetRegistry(),
+            () -> activeSurface().map(s -> s.activeLanguage().id()).orElse("plaintext"),
+            snippet -> activeSurface().ifPresent(s -> s.insertSnippet(snippet)),
+            () -> editorWorkspace.activeEditorSurface().ifPresent(RichTextEditorSurface::requestEditorFocus)
+        );
         this.fileWatcherService = createFileWatcher();
 
         verticalSplit.setOrientation(Orientation.VERTICAL);
@@ -215,7 +238,7 @@ public final class MainShell extends StackPane {
         mainLayout.setCenter(workbenchRow);
         mainLayout.setBottom(statusBar);
 
-        getChildren().addAll(mainLayout, commandPalette, quickFileSearchOverlay);
+        getChildren().addAll(mainLayout, commandPalette, quickFileSearchOverlay, languagePickerOverlay, snippetPickerOverlay);
 
         configureExternalDropTarget();
         services.workspaceManager().addWorkspaceListener(this::onWorkspaceModelChanged);
@@ -254,7 +277,9 @@ public final class MainShell extends StackPane {
         } catch (IOException ignored) {
         }
         workspaceSearchPane.cancelActiveSearch();
-        fileWatcherService.close();
+        if (fileWatcherService != null) {
+            fileWatcherService.close();
+        }
         watchSuppressionScheduler.shutdownNow();
         return true;
     }
@@ -390,6 +415,35 @@ public final class MainShell extends StackPane {
             shortcuts.displayTextFor(StudioCommands.TOGGLE_LINE_COMMENT),
             () -> activeSurface().isPresent(),
             () -> activeSurface().ifPresent(RichTextEditorSurface::toggleLineComment)));
+        reg.register(cmd(StudioCommands.TOGGLE_BLOCK_COMMENT, "Edit", "Toggle Block Comment", "Wrap or unwrap selection in block comment",
+            shortcuts.displayTextFor(StudioCommands.TOGGLE_BLOCK_COMMENT),
+            () -> activeSurface().map(s -> s.activeLanguage().commentConfiguration().supportsBlockComment()).orElse(false),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::toggleBlockComment)));
+        reg.register(cmd(StudioCommands.DELETE_LINE, "Selection", "Delete Line", "Delete the active line or selection lines",
+            shortcuts.displayTextFor(StudioCommands.DELETE_LINE),
+            () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::deleteCurrentLine)));
+        reg.register(cmd(StudioCommands.INSERT_LINE_ABOVE, "Selection", "Insert Line Above", "Insert an indented line above the caret",
+            shortcuts.displayTextFor(StudioCommands.INSERT_LINE_ABOVE),
+            () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::insertLineAbove)));
+        reg.register(cmd(StudioCommands.INSERT_LINE_BELOW, "Selection", "Insert Line Below", "Insert an indented line below the caret",
+            shortcuts.displayTextFor(StudioCommands.INSERT_LINE_BELOW),
+            () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::insertLineBelow)));
+        reg.register(cmd(StudioCommands.TRIM_TRAILING_WHITESPACE, "Edit", "Trim Trailing Whitespace", "Remove trailing spaces and tabs from lines",
+            "", () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::trimTrailingWhitespace)));
+        reg.register(cmd(StudioCommands.CONVERT_INDENT_SPACES, "Edit", "Convert Indentation to Spaces", "Convert leading tabs to spaces",
+            "", () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::convertIndentationToSpaces)));
+        reg.register(cmd(StudioCommands.CONVERT_INDENT_TABS, "Edit", "Convert Indentation to Tabs", "Convert leading spaces to tabs",
+            "", () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::convertIndentationToTabs)));
+        reg.register(cmd(StudioCommands.INSERT_SNIPPET, "Edit", "Insert Snippet...", "Open language-specific code snippet suggestions",
+            shortcuts.displayTextFor(StudioCommands.INSERT_SNIPPET),
+            () -> activeSurface().isPresent() && services.preferences().isSnippetSuggestionsEnabled(),
+            this::openSnippetPicker));
 
         reg.register(cmd(StudioCommands.EXPAND_SELECTION, "Selection", "Expand Selection", "Expand selection to word, line, or document",
             "", () -> activeSurface().isPresent(),
@@ -409,6 +463,49 @@ public final class MainShell extends StackPane {
             shortcuts.displayTextFor(StudioCommands.MOVE_LINE_DOWN),
             () -> activeSurface().isPresent(),
             () -> activeSurface().ifPresent(RichTextEditorSurface::moveLineDown)));
+
+        reg.register(cmd(StudioCommands.JUMP_TO_BRACKET, "Go", "Jump to Matching Bracket", "Move caret to matching (, [, or {",
+            shortcuts.displayTextFor(StudioCommands.JUMP_TO_BRACKET),
+            () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::jumpToMatchingBracket)));
+        reg.register(cmd(StudioCommands.FOLD_BLOCK, "View", "Fold Block", "Collapse code block at caret",
+            "", () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::foldCurrentBlock)));
+        reg.register(cmd(StudioCommands.UNFOLD_BLOCK, "View", "Unfold Block", "Expand code block at caret",
+            "", () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::unfoldCurrentBlock)));
+        reg.register(cmd(StudioCommands.FOLD_ALL, "View", "Fold All", "Collapse all foldable blocks in active file",
+            "", () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::foldAll)));
+        reg.register(cmd(StudioCommands.UNFOLD_ALL, "View", "Unfold All", "Expand all collapsed blocks in active file",
+            "", () -> activeSurface().isPresent(),
+            () -> activeSurface().ifPresent(RichTextEditorSurface::unfoldAll)));
+        reg.register(cmd(StudioCommands.CHANGE_LANGUAGE_MODE, "View", "Change Language Mode...", "Override language detection for active document",
+            "", () -> activeEditorDoc().isPresent(), this::openLanguagePicker));
+        reg.register(cmd(StudioCommands.TOGGLE_MINIMAP, "View", "Toggle Minimap", "Show or hide interactive code minimap",
+            "", () -> true, () -> services.preferences().setMinimapEnabled(!services.preferences().isMinimapEnabled())));
+        reg.register(cmd(StudioCommands.TOGGLE_STICKY_SCROLL, "View", "Toggle Sticky Scroll", "Show or hide enclosing scope sticky header",
+            "", () -> true, () -> services.preferences().setStickyScrollEnabled(!services.preferences().isStickyScrollEnabled())));
+        reg.register(cmd(StudioCommands.TOGGLE_INDENT_GUIDES, "View", "Toggle Indentation Guides", "Show or hide vertical indentation guides",
+            "", () -> true, () -> services.preferences().setIndentGuidesEnabled(!services.preferences().isIndentGuidesEnabled())));
+        reg.register(cmd(StudioCommands.TOGGLE_WHITESPACE, "View", "Toggle Whitespace Rendering", "Cycle whitespace visibility (None -> Trailing -> All)",
+            "", () -> true, () -> {
+                var modes = EditorPreferences.WhitespaceMode.values();
+                var next = modes[(services.preferences().whitespaceMode().ordinal() + 1) % modes.length];
+                services.preferences().setWhitespaceMode(next);
+                notifications.notify(NotificationService.Level.INFO, "Whitespace rendering: " + next.label());
+            }));
+        reg.register(cmd(StudioCommands.SPLIT_EDITOR_HORIZONTAL, "View", "Split Editor Right", "Split active editor horizontally side by side",
+            shortcuts.displayTextFor(StudioCommands.SPLIT_EDITOR_HORIZONTAL),
+            () -> true, () -> editorWorkspace.splitEditor(Orientation.HORIZONTAL, true)));
+        reg.register(cmd(StudioCommands.SPLIT_EDITOR_VERTICAL, "View", "Split Editor Down", "Split active editor vertically",
+            "", () -> true, () -> editorWorkspace.splitEditor(Orientation.VERTICAL, true)));
+        reg.register(cmd(StudioCommands.OPEN_TO_SIDE, "View", "Open Active Document to Side", "Open active document in next editor group",
+            "", () -> activeEditorDoc().isPresent(), editorWorkspace::openActiveDocumentToSide));
+        reg.register(cmd(StudioCommands.MOVE_TO_NEXT_GROUP, "View", "Move Tab to Next Group", "Move active tab to the next editor group",
+            "", () -> activeEditorDoc().isPresent(), editorWorkspace::moveActiveDocumentToNextGroup));
+        reg.register(cmd(StudioCommands.CLOSE_EDITOR_GROUP, "View", "Close Editor Group", "Close the currently focused split group",
+            "", () -> editorWorkspace.groupCount() > 1, editorWorkspace::closeActiveGroup));
 
         // View, Go & Layout commands
         reg.register(cmd(StudioCommands.COMMAND_PALETTE, "View", "Command Palette", "Search and execute Studio commands",
@@ -906,12 +1003,52 @@ public final class MainShell extends StackPane {
 
     private void openCommandPalette() {
         quickFileSearchOverlay.hideOverlay();
+        languagePickerOverlay.hideOverlay();
+        snippetPickerOverlay.hideOverlay();
         commandPalette.openPalette();
     }
 
     private void openQuickFileSearch() {
         commandPalette.hidePalette();
+        languagePickerOverlay.hideOverlay();
+        snippetPickerOverlay.hideOverlay();
         quickFileSearchOverlay.openOverlay();
+    }
+
+    private void openLanguagePicker() {
+        if (activeEditorDoc().isEmpty()) {
+            return;
+        }
+        commandPalette.hidePalette();
+        quickFileSearchOverlay.hideOverlay();
+        snippetPickerOverlay.hideOverlay();
+        languagePickerOverlay.openOverlay();
+    }
+
+    private void openSnippetPicker() {
+        if (activeSurface().isEmpty()) {
+            return;
+        }
+        commandPalette.hidePalette();
+        quickFileSearchOverlay.hideOverlay();
+        languagePickerOverlay.hideOverlay();
+        snippetPickerOverlay.openOverlay();
+    }
+
+    private void applySelectedLanguageOverride(String languageId) {
+        activeEditorDoc().ifPresent(doc -> {
+            if (languageId == null) {
+                doc.clearManualLanguageOverride();
+            } else {
+                doc.setManualLanguageId(languageId);
+            }
+            editorWorkspace.refreshLanguageForDocument(doc);
+            String resolvedName = activeSurface()
+                .map(s -> s.activeLanguage().displayName())
+                .orElse(doc.languageMode().displayName());
+            notifications.notify(NotificationService.Level.INFO, "Language mode set to " + resolvedName);
+            syncShellState();
+        });
     }
 
     private void openWorkspaceSearch() {
@@ -922,6 +1059,8 @@ public final class MainShell extends StackPane {
     private boolean hasActivePopup() {
         return commandPalette.isVisible()
             || quickFileSearchOverlay.isVisible()
+            || languagePickerOverlay.isVisible()
+            || snippetPickerOverlay.isVisible()
             || editorWorkspace.activeEditorSurface().isPresent();
     }
 
@@ -932,6 +1071,14 @@ public final class MainShell extends StackPane {
         }
         if (quickFileSearchOverlay.isVisible()) {
             quickFileSearchOverlay.hideOverlay();
+            return true;
+        }
+        if (languagePickerOverlay.isVisible()) {
+            languagePickerOverlay.hideOverlay();
+            return true;
+        }
+        if (snippetPickerOverlay.isVisible()) {
+            snippetPickerOverlay.hideOverlay();
             return true;
         }
         return editorWorkspace.closeActivePopup();
@@ -956,6 +1103,7 @@ public final class MainShell extends StackPane {
             breadcrumbBar.update(workspace, doc);
             statusBar.updateDocumentMetrics(
                 doc,
+                surface.activeLanguage().displayName(),
                 surface.currentLine(),
                 surface.currentColumn(),
                 surface.selectedCharacterCount(),
@@ -1030,7 +1178,7 @@ public final class MainShell extends StackPane {
             StudioMetadata.APP_NAME + " v" + StudioMetadata.APP_VERSION + "\n"
                 + "Theme: " + StudioMetadata.THEME_NAME + "\n"
                 + "Stack: Java 21, JavaFX 21.0.8, RichTextFX 0.11.7, Ikonli 12.4.0\n"
-                + "Milestone 03: Advanced File Explorer & Intelligent Workspace Management"
+                + "Milestone 04: Advanced Code Editing, Syntax Highlighting & Extensible Language Support"
         );
     }
 
@@ -1319,7 +1467,8 @@ public final class MainShell extends StackPane {
             prefs.tabWidth(),
             prefs.isInsertSpaces(),
             prefs.isAutoSave(),
-            prefs.isShowHiddenFiles()
+            prefs.isShowHiddenFiles(),
+            SessionState.EditorPreferenceSnapshot.from(prefs)
         );
     }
 
@@ -1331,6 +1480,25 @@ public final class MainShell extends StackPane {
         prefs.setInsertSpaces(state.insertSpaces());
         prefs.setAutoSave(state.autoSave());
         prefs.setShowHiddenFiles(state.showHiddenFiles());
+
+        var adv = state.editorPrefs();
+        prefs.setFontFamily(adv.fontFamily());
+        prefs.setLineSpacing(adv.lineSpacing());
+        prefs.setShowLineNumbers(adv.showLineNumbers());
+        prefs.setRelativeLineNumbers(adv.relativeLineNumbers());
+        prefs.setHighlightCurrentLine(adv.highlightCurrentLine());
+        prefs.setColumnRuler(adv.columnRuler());
+        prefs.setMinimapEnabled(adv.minimapEnabled());
+        prefs.setMinimapWidth(adv.minimapWidth());
+        prefs.setCodeFoldingEnabled(adv.codeFoldingEnabled());
+        prefs.setBracketMatchingEnabled(adv.bracketMatchingEnabled());
+        prefs.setBracketColorizationEnabled(adv.bracketColorizationEnabled());
+        prefs.setAutoCloseBracketsEnabled(adv.autoCloseBracketsEnabled());
+        prefs.setAutoIndentEnabled(adv.autoIndentEnabled());
+        prefs.setWhitespaceMode(adv.whitespaceMode());
+        prefs.setIndentGuidesEnabled(adv.indentGuidesEnabled());
+        prefs.setStickyScrollEnabled(adv.stickyScrollEnabled());
+        prefs.setSnippetSuggestionsEnabled(adv.snippetSuggestionsEnabled());
     }
 
     private void restoreSessionWorkspaceIfIdle(SessionState state) {
