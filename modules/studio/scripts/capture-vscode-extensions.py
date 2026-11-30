@@ -9,13 +9,18 @@ emits a versioned JSON or CSV inventory without executing third-party code.
 
 from __future__ import annotations
 
+import csv
+import fnmatch
 import json
 import os
 import platform
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -916,6 +921,145 @@ def classify_extension_record(record: dict[str, Any]) -> dict[str, Any]:
         "inferredRequirements": inferred,
         "explanation": explanation,
     }
+
+
+def finalize_inventory(
+    records: list[dict[str, Any]],
+    sources: list[DiscoverySourceInfo],
+    cli_versions: dict[str, list[str]],
+    warnings: list[str],
+    errors: list[str],
+) -> dict[str, Any]:
+    """Reconcile duplicates, classify all records, and assemble versioned JSON inventory."""
+    duplicate_count = reconcile_cli_and_duplicates(records, cli_versions, warnings)
+
+    for rec in records:
+        rec["compatibility"] = classify_extension_record(rec)
+        rec.pop("_hasNativeBinary", None)
+
+    records.sort(
+        key=lambda r: (
+            str(r.get("extensionId") or "").lower(),
+            str(r.get("version") or "").lower(),
+            str(r.get("localPath") or "").lower(),
+        )
+    )
+
+    valid_count = sum(1 for r in records if r.get("manifestValid"))
+    invalid_count = len(records) - valid_count
+    requires_host_count = sum(
+        1 for r in records if (r.get("compatibility") or {}).get("state") == "REQUIRES_HOST"
+    )
+    import_candidate_count = sum(
+        1 for r in records if (r.get("compatibility") or {}).get("state") == "IMPORT_CANDIDATE"
+    )
+    unsupported_count = sum(
+        1 for r in records if (r.get("compatibility") or {}).get("state") == "UNSUPPORTED"
+    )
+    unknown_count = sum(
+        1 for r in records if (r.get("compatibility") or {}).get("state") in ("UNKNOWN", "DISCOVERED", "MANIFEST_VALID")
+    )
+    unique_ids = len({r.get("extensionId") for r in records if r.get("extensionId")})
+
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "captureTimestamp": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "platform": current_platform_name(),
+        "discoverySources": [s.to_dict() for s in sources],
+        "summary": {
+            "totalDiscovered": len(records),
+            "uniqueExtensionIds": unique_ids,
+            "validManifests": valid_count,
+            "invalidManifests": invalid_count,
+            "duplicateRecords": duplicate_count,
+            "importCandidates": import_candidate_count,
+            "requiresHostCount": requires_host_count,
+            "unsupportedCount": unsupported_count,
+            "unknownCount": unknown_count,
+        },
+        "warnings": list(dict.fromkeys(warnings)),
+        "errors": list(dict.fromkeys(errors)),
+        "extensions": records,
+    }
+
+
+def write_text_atomically(output_path: Path, content: str) -> None:
+    """Write output via sibling temp file and os.replace to prevent truncated inventories."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".rkcc-inventory-",
+        suffix=".tmp",
+        dir=str(output_path.parent),
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, output_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def render_json_inventory(inventory: dict[str, Any]) -> str:
+    return json.dumps(inventory, indent=2, ensure_ascii=False) + "\n"
+
+
+def render_csv_inventory(inventory: dict[str, Any]) -> str:
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "extensionId",
+            "displayName",
+            "publisher",
+            "version",
+            "license",
+            "installationSource",
+            "manifestValid",
+            "isDuplicateVersion",
+            "compatibilityState",
+            "primaryCategory",
+            "detectedContributionPoints",
+            "mainEntryPoint",
+            "browserEntryPoint",
+            "localPath",
+            "explanation",
+        ]
+    )
+    for ext in inventory.get("extensions", []):
+        compat = ext.get("compatibility") or {}
+        writer.writerow(
+            [
+                ext.get("extensionId", ""),
+                ext.get("displayName", ""),
+                ext.get("publisher", ""),
+                ext.get("version", ""),
+                ext.get("license") or "",
+                ext.get("installationSource", ""),
+                str(bool(ext.get("manifestValid"))).lower(),
+                str(bool(ext.get("isDuplicateVersion"))).lower(),
+                compat.get("state", ""),
+                compat.get("primaryCategory", ""),
+                ";".join(ext.get("detectedContributionPoints") or []),
+                ext.get("mainEntryPoint") or "",
+                ext.get("browserEntryPoint") or "",
+                ext.get("localPath") or "",
+                compat.get("explanation", ""),
+            ]
+        )
+    return buf.getvalue()
+
+
+def write_inventory_file(inventory: dict[str, Any], output_path: Path, fmt: str) -> None:
+    rendered = render_csv_inventory(inventory) if fmt == "csv" else render_json_inventory(inventory)
+    write_text_atomically(output_path, rendered)
 
 
 def _invalid_record(
