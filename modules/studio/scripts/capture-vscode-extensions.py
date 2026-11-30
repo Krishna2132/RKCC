@@ -9,13 +9,16 @@ emits a versioned JSON or CSV inventory without executing third-party code.
 
 from __future__ import annotations
 
+import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 SCHEMA_VERSION = "1.0.0"
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
@@ -305,3 +308,423 @@ def scan_extensions_directory(
         ),
         locations,
     )
+
+
+_NLS_PLACEHOLDER_RE = re.compile(r"^%([^%]+)%$")
+_SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_KNOWN_TOP_LEVEL_FIELDS = {
+    "name",
+    "displayName",
+    "publisher",
+    "version",
+    "description",
+    "license",
+    "categories",
+    "keywords",
+    "repository",
+    "homepage",
+    "icon",
+    "engines",
+    "activationEvents",
+    "main",
+    "browser",
+    "extensionDependencies",
+    "extensionPack",
+    "contributes",
+}
+
+
+def load_nls_bundle(extension_dir: Path, warnings: list[str]) -> dict[str, str]:
+    nls_path = extension_dir / "package.nls.json"
+    if not nls_path.is_file():
+        return {}
+    try:
+        if nls_path.stat().st_size > MAX_NLS_BYTES:
+            warnings.append(f"Skipping oversized NLS bundle (>1MB): {nls_path}")
+            return {}
+        raw = json.loads(nls_path.read_text(encoding="utf-8", errors="strict"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        warnings.append(f"Ignoring invalid package.nls.json in {extension_dir.name}: {exc}")
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, str] = {}
+    for k, v in raw.items():
+        if isinstance(k, str) and isinstance(v, str):
+            result[k] = v
+    return result
+
+
+def resolve_nls_text(value: Any, nls: dict[str, str]) -> str | None:
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return None
+    match = _NLS_PLACEHOLDER_RE.match(stripped)
+    if match:
+        key = match.group(1)
+        resolved = nls.get(key)
+        if resolved and resolved.strip():
+            return resolved.strip()
+    return stripped
+
+
+def normalize_string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    items: list[str] = []
+    for entry in value:
+        if isinstance(entry, str) and entry.strip():
+            items.append(entry.strip())
+    return items
+
+
+def sanitize_external_url(value: Any) -> str | None:
+    raw: str | None = None
+    if isinstance(value, str):
+        raw = value.strip()
+    elif isinstance(value, dict):
+        url_candidate = value.get("url")
+        if isinstance(url_candidate, str):
+            raw = url_candidate.strip()
+    if not raw:
+        return None
+    if raw.startswith("git+"):
+        raw = raw[4:]
+    if raw.endswith(".git") and (raw.startswith("https://") or raw.startswith("http://")):
+        raw = raw[:-4]
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() in ("https", "http") and parsed.netloc:
+        return raw
+    return None
+
+
+def validate_relative_resource_path(value: Any, package_dir: Path | None) -> tuple[str | None, str | None]:
+    if not isinstance(value, str) or not value.strip():
+        return None, None
+    candidate = value.strip().replace("\\", "/")
+    if candidate.startswith("/") or Path(candidate).is_absolute():
+        return None, f"Rejected absolute resource path in manifest: {candidate}"
+    parts = [p for p in candidate.split("/") if p and p != "."]
+    if any(p == ".." for p in parts):
+        return None, f"Rejected traversal resource path in manifest: {candidate}"
+    normalized = "/".join(parts)
+    if package_dir is not None and normalized:
+        try:
+            root = package_dir.resolve()
+            target = (root / normalized).resolve()
+            target.relative_to(root)
+        except (OSError, ValueError):
+            return None, f"Rejected resource escaping extension directory: {candidate}"
+    return normalized or None, None
+
+
+def sanitize_unknown_value(value: Any, depth: int = 0) -> Any:
+    if depth >= 3:
+        return "<truncated>"
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return value[:512]
+    if isinstance(value, list):
+        return [sanitize_unknown_value(item, depth + 1) for item in value[:25]]
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for idx, (k, v) in enumerate(value.items()):
+            if idx >= 25 or not isinstance(k, str):
+                break
+            out[k] = sanitize_unknown_value(v, depth + 1)
+        return out
+    return str(value)[:256]
+
+
+def infer_fallback_identity_from_dirname(dir_name: str) -> tuple[str, str, str]:
+    """Best-effort parser for `publisher.name-version` folders when manifest is invalid."""
+    if "." in dir_name:
+        pub, rest = dir_name.split(".", 1)
+        return pub.lower(), rest, "0.0.0-invalid"
+    return "unknown", dir_name, "0.0.0-invalid"
+
+
+def extract_manifest_record(location: DiscoveredLocation) -> dict[str, Any]:
+    """Read and validate one discovered extension package.json read-only."""
+    validation_errors: list[str] = []
+    validation_warnings: list[str] = []
+
+    if location.extension_dir is None:
+        ext_id = location.cli_identifier or "unknown.extension"
+        publisher, _, name = ext_id.partition(".")
+        version = location.cli_version or "unknown"
+        return {
+            "extensionId": ext_id,
+            "name": name or ext_id,
+            "displayName": name or ext_id,
+            "publisher": publisher or "unknown",
+            "version": version,
+            "description": "Discovered via VS Code CLI only; local directory was not mapped.",
+            "license": None,
+            "categories": [],
+            "keywords": [],
+            "repositoryUrl": None,
+            "homepageUrl": None,
+            "iconRelativePath": None,
+            "engines": {},
+            "activationEvents": [],
+            "mainEntryPoint": None,
+            "browserEntryPoint": None,
+            "extensionDependencies": [],
+            "extensionPack": [],
+            "contributes": {},
+            "detectedContributionPoints": [],
+            "unknownFields": {},
+            "installationSource": location.source_type,
+            "localPath": None,
+            "cliListedVersions": [version] if location.cli_version else [],
+            "duplicateVersions": [],
+            "isDuplicateVersion": False,
+            "manifestValid": False,
+            "validationErrors": ["No local extension directory found for CLI entry."],
+            "validationWarnings": [],
+            "compatibility": None,
+            "_hasNativeBinary": False,
+        }
+
+    ext_dir = location.extension_dir
+    pkg_path = ext_dir / "package.json"
+    if not pkg_path.is_file():
+        pub, name, ver = infer_fallback_identity_from_dirname(ext_dir.name)
+        validation_errors.append(f"Missing package.json in {ext_dir.name}")
+        return _invalid_record(
+            extension_id=f"{pub}.{name}",
+            name=name,
+            publisher=pub,
+            version=ver,
+            source_type=location.source_type,
+            local_path=str(ext_dir),
+            validation_errors=validation_errors,
+            validation_warnings=validation_warnings,
+        )
+
+    try:
+        pkg_size = pkg_path.stat().st_size
+        if pkg_size > MAX_MANIFEST_BYTES:
+            pub, name, ver = infer_fallback_identity_from_dirname(ext_dir.name)
+            validation_errors.append(f"package.json exceeds 2MB limit ({pkg_size} bytes)")
+            return _invalid_record(
+                extension_id=f"{pub}.{name}",
+                name=name,
+                publisher=pub,
+                version=ver,
+                source_type=location.source_type,
+                local_path=str(ext_dir),
+                validation_errors=validation_errors,
+                validation_warnings=validation_warnings,
+            )
+        raw_text = pkg_path.read_text(encoding="utf-8-sig", errors="strict")
+        data = json.loads(raw_text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        pub, name, ver = infer_fallback_identity_from_dirname(ext_dir.name)
+        validation_errors.append(f"Failed to parse package.json: {exc}")
+        return _invalid_record(
+            extension_id=f"{pub}.{name}",
+            name=name,
+            publisher=pub,
+            version=ver,
+            source_type=location.source_type,
+            local_path=str(ext_dir),
+            validation_errors=validation_errors,
+            validation_warnings=validation_warnings,
+        )
+
+    if not isinstance(data, dict):
+        pub, name, ver = infer_fallback_identity_from_dirname(ext_dir.name)
+        validation_errors.append("package.json root must be a JSON object")
+        return _invalid_record(
+            extension_id=f"{pub}.{name}",
+            name=name,
+            publisher=pub,
+            version=ver,
+            source_type=location.source_type,
+            local_path=str(ext_dir),
+            validation_errors=validation_errors,
+            validation_warnings=validation_warnings,
+        )
+
+    nls = load_nls_bundle(ext_dir, validation_warnings)
+
+    raw_name = data.get("name")
+    raw_publisher = data.get("publisher")
+    raw_version = data.get("version")
+
+    name = raw_name.strip() if isinstance(raw_name, str) else ""
+    publisher = raw_publisher.strip() if isinstance(raw_publisher, str) else ""
+    version = raw_version.strip() if isinstance(raw_version, str) else ""
+
+    if not name:
+        validation_errors.append("Missing required manifest field: name")
+    elif not _SAFE_SEGMENT_RE.match(name):
+        validation_errors.append(f"Invalid manifest field name: {name}")
+
+    if not publisher:
+        validation_errors.append("Missing required manifest field: publisher")
+    elif not _SAFE_SEGMENT_RE.match(publisher):
+        validation_errors.append(f"Invalid manifest field publisher: {publisher}")
+
+    if not version:
+        validation_errors.append("Missing required manifest field: version")
+
+    fallback_pub, fallback_name, fallback_ver = infer_fallback_identity_from_dirname(ext_dir.name)
+    safe_pub = (publisher or fallback_pub).lower()
+    safe_name = (name or fallback_name).lower()
+    extension_id = f"{safe_pub}.{safe_name}"
+
+    display_name = resolve_nls_text(data.get("displayName"), nls) or (name or fallback_name)
+    description = resolve_nls_text(data.get("description"), nls) or ""
+    license_val = data.get("license")
+    license_str = license_val.strip() if isinstance(license_val, str) and license_val.strip() else None
+    categories = normalize_string_list(data.get("categories"))
+    keywords = normalize_string_list(data.get("keywords"))
+    repository_url = sanitize_external_url(data.get("repository"))
+    homepage_url = sanitize_external_url(data.get("homepage"))
+
+    icon_rel, icon_warn = validate_relative_resource_path(data.get("icon"), ext_dir)
+    if icon_warn:
+        validation_warnings.append(icon_warn)
+
+    engines: dict[str, str] = {}
+    if isinstance(data.get("engines"), dict):
+        for ek, ev in data["engines"].items():
+            if isinstance(ek, str) and isinstance(ev, str):
+                engines[ek] = ev
+
+    activation_events = normalize_string_list(data.get("activationEvents"))
+    main_entry, main_warn = validate_relative_resource_path(data.get("main"), ext_dir)
+    if main_warn:
+        validation_warnings.append(main_warn)
+    browser_entry, browser_warn = validate_relative_resource_path(data.get("browser"), ext_dir)
+    if browser_warn:
+        validation_warnings.append(browser_warn)
+
+    dependencies = [d.lower() for d in normalize_string_list(data.get("extensionDependencies"))]
+    packs = [p.lower() for p in normalize_string_list(data.get("extensionPack"))]
+
+    raw_contributes = data.get("contributes")
+    contributes: dict[str, Any] = {}
+    detected_points: list[str] = []
+    if isinstance(raw_contributes, dict):
+        for ck, cv in raw_contributes.items():
+            if isinstance(ck, str):
+                detected_points.append(ck)
+                contributes[ck] = sanitize_unknown_value(cv)
+        detected_points.sort()
+    elif raw_contributes is not None:
+        validation_warnings.append("Manifest 'contributes' field is not an object and was ignored.")
+
+    unknown_fields: dict[str, Any] = {}
+    for key, val in data.items():
+        if key not in _KNOWN_TOP_LEVEL_FIELDS and isinstance(key, str) and not key.startswith("//"):
+            unknown_fields[key] = sanitize_unknown_value(val)
+
+    has_native_binary = detect_native_binary_hints(ext_dir)
+
+    return {
+        "extensionId": extension_id,
+        "name": name or fallback_name,
+        "displayName": display_name,
+        "publisher": publisher or fallback_pub,
+        "version": version or fallback_ver,
+        "description": description,
+        "license": license_str,
+        "categories": categories,
+        "keywords": keywords,
+        "repositoryUrl": repository_url,
+        "homepageUrl": homepage_url,
+        "iconRelativePath": icon_rel,
+        "engines": engines,
+        "activationEvents": activation_events,
+        "mainEntryPoint": main_entry,
+        "browserEntryPoint": browser_entry,
+        "extensionDependencies": dependencies,
+        "extensionPack": packs,
+        "contributes": contributes,
+        "detectedContributionPoints": detected_points,
+        "unknownFields": unknown_fields,
+        "installationSource": location.source_type,
+        "localPath": str(ext_dir),
+        "cliListedVersions": list(location.extra_cli_versions),
+        "duplicateVersions": [],
+        "isDuplicateVersion": False,
+        "manifestValid": len(validation_errors) == 0,
+        "validationErrors": validation_errors,
+        "validationWarnings": validation_warnings,
+        "compatibility": None,
+        "_hasNativeBinary": has_native_binary,
+    }
+
+
+def detect_native_binary_hints(ext_dir: Path) -> bool:
+    """Shallow read-only inspection for native binaries (.node/.dll/.so/.dylib/.exe)."""
+    native_suffixes = {".node", ".dll", ".so", ".dylib", ".exe"}
+    checked = 0
+    try:
+        for root, dirs, files in os.walk(ext_dir):
+            rel_depth = Path(root).relative_to(ext_dir).parts
+            if len(rel_depth) > 3:
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if d != "node_modules"][:20]
+            for fn in files:
+                checked += 1
+                if checked > 400:
+                    return False
+                if Path(fn).suffix.lower() in native_suffixes:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _invalid_record(
+    extension_id: str,
+    name: str,
+    publisher: str,
+    version: str,
+    source_type: str,
+    local_path: str,
+    validation_errors: list[str],
+    validation_warnings: list[str],
+) -> dict[str, Any]:
+    return {
+        "extensionId": extension_id,
+        "name": name,
+        "displayName": name,
+        "publisher": publisher,
+        "version": version,
+        "description": "",
+        "license": None,
+        "categories": [],
+        "keywords": [],
+        "repositoryUrl": None,
+        "homepageUrl": None,
+        "iconRelativePath": None,
+        "engines": {},
+        "activationEvents": [],
+        "mainEntryPoint": None,
+        "browserEntryPoint": None,
+        "extensionDependencies": [],
+        "extensionPack": [],
+        "contributes": {},
+        "detectedContributionPoints": [],
+        "unknownFields": {},
+        "installationSource": source_type,
+        "localPath": local_path,
+        "cliListedVersions": [],
+        "duplicateVersions": [],
+        "isDuplicateVersion": False,
+        "manifestValid": False,
+        "validationErrors": validation_errors,
+        "validationWarnings": validation_warnings,
+        "compatibility": None,
+        "_hasNativeBinary": False,
+    }
