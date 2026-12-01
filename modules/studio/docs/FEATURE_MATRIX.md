@@ -1,4 +1,4 @@
-# RKCC Studio — Feature Matrix (Milestone 04)
+# RKCC Studio — Feature Matrix (Milestone 05)
 
 Status legend:
 - **IMPLEMENTED**: Complete, interactive, and verified in Milestones 01–04.
@@ -17,7 +17,7 @@ Status legend:
 | | View Menu (Palette, Change Language, Rail/Dock, Split Right/Down, Minimap, Guides, Folding, Zoom) | IMPLEMENTED | M02–M04 | All M04 code views wired to `CommandRegistry` |
 | | Go Menu (`Go to File`, `Go to Line`, `Jump to Matching Bracket`, `Switch Document`) | PARTIALLY IMPLEMENTED | M02–M05 | Bracket jump `IMPLEMENTED`; Symbol/Def/Refs/Nav Back-Fwd `PENDING` (M05) |
 | | Run & Terminal Menus | PENDING | M05 | All items clearly disabled & labeled `[Milestone 04/05]` |
-| | Extensions Menu & Help Menu | IMPLEMENTED / UI READY | M02/M05 | Extensions Hub + `.vsix` inspector + Help dialogs |
+| | Extensions Menu & Help Menu | IMPLEMENTED | M02/M05 | Real Extensions discovery/import/VSIX/directory/compatibility commands + Help dialogs |
 | **Language & Syntax** | Extensible `LanguageRegistry` & 17-Language `LanguageDetector` | IMPLEMENTED | M04 | Extension, filename, shebang detection, manual override, `Plain Text` fallback |
 | | Searchable Language Selector (`LanguagePickerOverlay`) | IMPLEMENTED | M04 | Clickable `StatusBar` language badge & `View > Change Language Mode...` |
 | | Single-Pass Lexical Syntax Highlighting (`HighlightingService`) | IMPLEMENTED | M04 | Java, Python, C, C++, JS, TS, HTML, CSS, JSON, XML, MD, SQL, Bash, PS1, YAML, Properties |
@@ -31,5 +31,10 @@ Status legend:
 | **Workspace & Search** | Multi-Root Explorer, Real NIO File Ops, DnD, `FileWatcherService`, `BreadcrumbBar` | IMPLEMENTED | M03 | Lazy tree, Recycle Bin trash, Windows validation, reload/conflict prompts |
 | | `QuickFileSearchOverlay` (`Ctrl+P`) & `WorkspaceSearchPane` (`Ctrl+Shift+F`) | IMPLEMENTED | M03 | Fuzzy quick open + background regex/glob text search |
 | **Settings & Future** | Session & Full Editor Preferences Persistence (`SessionPersistenceService`) | IMPLEMENTED | M03/M04 | Saves layout, workspace, open files, fonts, minimap, folding, guides + `Restore Defaults` |
-| | `StudioExtensionContext` (Language, Snippet, Command & Read-Only Workspace API) | UI READY | M03–M05 | Scoped registration ready; VSIX runtime & capture script planned M05 |
-| | Source Control (`JGit`), Diagnostics (`JavaCompiler` / `LSP4J`), Neovim RPC | PENDING | M05 / Future | Honest pending UI; `EditorSurface` abstraction ready for Neovim |
+| **Extensions & Capture** | Python VS Code Extension Capture Script (`capture-vscode-extensions.py`) | IMPLEMENTED | M05 | CLI (`--source`, `--output`, `--format`, `--dry-run`, `--include/exclude`), NLS, duplicate versions, JSON/CSV |
+| | Preliminary Extension Compatibility Analyzer (`ExtensionCompatibilityAnalyzer`) | IMPLEMENTED | M05 | Separates `DISCOVERED`, `MANIFEST_VALID`, `IMPORT_CANDIDATE`, `REQUIRES_HOST`, `UNSUPPORTED`, `UNKNOWN`, `INVALID` |
+| | Hardened Read-Only `.vsix` Archive Inspector (`VsixInspectionService`) | IMPLEMENTED | M05 | Zip Slip, absolute path, entry/size/ratio bounds, malformed ZIP/JSON, executable artifact audit |
+| | Functional `ExtensionsHubView`, Cards, Filters, Sorting & Manifest Inspector | IMPLEMENTED | M05 | Async `ProcessBuilder` discovery, JSON import, persisted reload, no fake marketplace metrics |
+| | Declarative Resource Import (Themes/Grammars/Snippets) & JS Extension Host | PENDING | M06+ | Intentionally disabled/pending cleanly until Milestone 06+ |
+| | `StudioExtensionContext` (Language, Snippet, Command & Read-Only Workspace API) | IMPLEMENTED / EXTENSIBLE | M03–M05 | Scoped registration + future compiler visualization hook descriptors |
+| | Source Control (`JGit`), Diagnostics (`JavaCompiler` / `LSP4J`), Neovim RPC | PENDING | Future | Planned in `ROADMAP.md`; not claimed until implemented |

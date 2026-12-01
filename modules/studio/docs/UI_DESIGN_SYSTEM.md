@@ -43,3 +43,8 @@ All tokens are defined in `src/main/resources/rkcc/studio/theme/midnight-violet.
   - **Visual Guides (`EditorGuideCanvas`)**: Visible-paragraph indentation guides, optional column ruler, and space/tab/trailing whitespace glyphs.
   - **Split Editor Groups (`EditorGroupPane`)**: Horizontal & vertical split dividers, independent tab headers (`Split Right`, `Split Down`, `Close Group`), and `#A78BFA` active-group top border accent.
   - **Searchable Overlays**: `LanguagePickerOverlay` (clickable from Status Bar language button) and `SnippetPickerOverlay` (`Ctrl+Space`).
+
+## 4. Milestone 05 Extensions Hub Design (`ExtensionsHubView`)
+
+- **Extension Cards (`ExtensionCardListCell`)**: Virtualized `#191C23` cards with `#303441` borders, `#252833` hover surface, `#30283E` / `#A78BFA` selected highlight, category-matched Ikonli vector badge, inline `#C4B5FD` search highlights, and honest semantic pills (`ext-badge-import` `#7DD3A5`, `ext-badge-host` `#FBBF24`, `ext-badge-invalid` `#F87171`, `ext-badge-manifest` `#C4B5FD`). Zero fabricated ratings, download counts, or remote images.
+- **Details & Read-Only Manifest Preview (`ExtensionDetailsPane`)**: Full compatibility rationale (`detectedRequirements` vs. `inferredRequirements`), contribution point tags, functional action strip (`Copy Extension ID`, `Inspect Manifest`, `View Contribution Details`, `Reveal Local Extension Directory`, `Open Repository Link`, `Refresh Metadata`), read-only JSON code preview (`#101218`), and clearly disabled future runtime controls.
