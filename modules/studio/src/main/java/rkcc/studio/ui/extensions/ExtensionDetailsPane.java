@@ -140,7 +140,7 @@ public final class ExtensionDetailsPane extends VBox {
         descLbl.setWrapText(true);
 
         FlowPane functionalActions = new FlowPane(8, 8);
-        Button copyIdBtn = actionBtn("Copy Extension ID", Codicons.COPY, () -> copyToClipboard(m.extensionId()));
+        Button copyIdBtn = actionBtn("Copy Extension ID", Codicons.CLIPPY, () -> copyToClipboard(m.extensionId()));
         Button inspectManifestBtn = actionBtn(
             showManifestRaw ? "Hide Manifest JSON" : "Inspect Manifest",
             Codicons.FILE_CODE,
