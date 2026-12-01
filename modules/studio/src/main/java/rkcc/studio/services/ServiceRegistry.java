@@ -197,6 +197,10 @@ public final class ServiceRegistry {
         return extensionCatalogService;
     }
 
+    public rkcc.studio.extensions.ExtensionDiscoveryService extensionDiscoveryService() {
+        return extensionCatalogService.discoveryService();
+    }
+
     public NotificationService notificationService() {
         return notificationService;
     }
