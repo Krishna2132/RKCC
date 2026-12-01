@@ -27,11 +27,21 @@ public final class PythonEnvironmentDetector {
 
     private static final long PROBE_TIMEOUT_SECONDS = 5;
 
-    public Optional<PythonInstallation> detectPython() {
-        List<List<String>> candidates = isWindows()
+    private final List<List<String>> candidateCommands;
+
+    public PythonEnvironmentDetector() {
+        this(isWindows()
             ? List.of(List.of("python"), List.of("py", "-3"), List.of("python3"))
-            : List.of(List.of("python3"), List.of("python"));
-        return detectPython(candidates);
+            : List.of(List.of("python3"), List.of("python")));
+    }
+
+    public PythonEnvironmentDetector(List<List<String>> candidateCommands) {
+        this.candidateCommands = List.copyOf(Objects.requireNonNull(
+            candidateCommands, "candidateCommands must not be null"));
+    }
+
+    public Optional<PythonInstallation> detectPython() {
+        return detectPython(candidateCommands);
     }
 
     Optional<PythonInstallation> detectPython(List<List<String>> candidates) {
