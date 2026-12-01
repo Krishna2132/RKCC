@@ -75,6 +75,8 @@ public final class StudioApplication extends Application {
                     shell.newFileAction();
                 } else if ("--extensions".equals(arg)) {
                     shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.OPEN_EXTENSIONS);
+                } else if ("--compat".equals(arg)) {
+                    shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.EXTENSIONS_COMPATIBILITY);
                 } else if ("--dock".equals(arg)) {
                     shell.services().commandRegistry().execute(rkcc.studio.commands.StudioCommands.TOGGLE_DOCK);
                 } else if ("--search".equals(arg)) {

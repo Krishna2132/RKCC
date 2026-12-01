@@ -96,6 +96,12 @@ public final class ExtensionCardListCell extends ListCell<ExtensionDescriptor> {
 
         VBox card = new VBox(7, topRow, descLabel, badges);
         card.getStyleClass().add("ext-card");
+        card.setMinWidth(0);
+        if (getListView() != null) {
+            card.maxWidthProperty().bind(getListView().widthProperty().subtract(34));
+            card.prefWidthProperty().bind(getListView().widthProperty().subtract(34));
+        }
+        setPrefWidth(0);
         setText(null);
         setGraphic(card);
     }

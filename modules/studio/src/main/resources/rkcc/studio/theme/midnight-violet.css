@@ -938,6 +938,16 @@
     -fx-border-color: -rkcc-accent-primary;
 }
 
+.secondary-button .ikonli-font-icon {
+    -fx-icon-color: -rkcc-accent-secondary;
+    -fx-icon-size: 13px;
+}
+
+.primary-button .ikonli-font-icon {
+    -fx-icon-color: #FFFFFF;
+    -fx-icon-size: 13px;
+}
+
 /* Minimal status bar */
 .status-bar {
     -fx-background-color: -rkcc-bg-sidebar;
@@ -1438,8 +1448,20 @@
 
 .ext-list-view {
     -fx-background-color: -rkcc-bg-editor;
-    -fx-border-color: -rkcc-border;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+    -fx-border-color: transparent -rkcc-border transparent transparent;
     -fx-border-width: 0 1 0 0;
+}
+
+.ext-list-view:focused {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-background-insets: 0;
+}
+
+.ext-list-view .virtual-flow,
+.ext-list-view .viewport {
+    -fx-background-color: -rkcc-bg-editor;
 }
 
 .ext-list-view .list-cell {
