@@ -309,12 +309,17 @@ public final class StudioMenuBar extends MenuBar {
     private Menu buildExtensionsMenu() {
         Menu extensions = new Menu("Extensions");
         extensions.getItems().addAll(
-            commandItem("Browse Extensions", StudioCommands.EXTENSIONS_BROWSE),
-            commandItem("Installed Extensions", StudioCommands.EXTENSIONS_INSTALLED),
-            commandItem("Recommended Extensions", StudioCommands.EXTENSIONS_RECOMMENDED),
-            commandItem("Check for Updates", StudioCommands.EXTENSIONS_UPDATES),
+            commandItem("Discover Local Extensions", StudioCommands.EXTENSIONS_DISCOVER),
+            commandItem("Refresh Extension Inventory", StudioCommands.EXTENSIONS_REFRESH),
+            commandItem("Import Extension Inventory...", StudioCommands.EXTENSIONS_IMPORT_INVENTORY),
+            commandItem("Inspect VSIX Package...", StudioCommands.EXTENSIONS_INSTALL_VSIX),
             new SeparatorMenuItem(),
-            commandItem("Install from VSIX...", StudioCommands.EXTENSIONS_INSTALL_VSIX),
+            commandItem("Captured Extensions", StudioCommands.EXTENSIONS_BROWSE),
+            commandItem("Installed Extensions", StudioCommands.EXTENSIONS_INSTALLED),
+            commandItem("Show Extension Compatibility", StudioCommands.EXTENSIONS_COMPATIBILITY),
+            new SeparatorMenuItem(),
+            commandItem("Open Extensions Directory", StudioCommands.EXTENSIONS_OPEN_DIRECTORY),
+            commandItem("Open Extension Settings", StudioCommands.EXTENSIONS_SETTINGS),
             commandItem("Manage Extensions", StudioCommands.OPEN_EXTENSIONS)
         );
         return extensions;
