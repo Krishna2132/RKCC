@@ -341,6 +341,15 @@ public final class ExtensionsHubView extends BorderPane {
         VBox titleBox = new VBox(2, title, subtitle);
         HBox.setHgrow(titleBox, Priority.ALWAYS);
 
+        discoveryProgress.getStyleClass().add("ext-progress-bar");
+        discoveryProgress.setPrefWidth(130);
+        discoveryProgress.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
+
+        statusSummaryLabel.getStyleClass().add("ext-card-meta");
+
+        HBox titleRow = new HBox(12, icon, titleBox, discoveryProgress, statusSummaryLabel);
+        titleRow.setAlignment(Pos.CENTER_LEFT);
+
         discoverBtn.setGraphic(new FontIcon(Codicons.SEARCH));
         discoverBtn.getStyleClass().add("primary-button");
         discoverBtn.setOnAction(e -> triggerDiscoverLocalExtensions());
@@ -367,16 +376,13 @@ public final class ExtensionsHubView extends BorderPane {
 
         FlowPane actionsPane = new FlowPane(8, 6,
             discoverBtn, refreshBtn, importBtn, vsixBtn, scanFolderBtn, cancelBtn);
-        actionsPane.setAlignment(Pos.CENTER_RIGHT);
-
-        HBox topRow = new HBox(12, icon, titleBox, actionsPane);
-        topRow.setAlignment(Pos.CENTER_LEFT);
+        actionsPane.setAlignment(Pos.CENTER_LEFT);
 
         // Search, Filter, Source & Sort Controls
         searchField.setPromptText("Search by extension name, ID, publisher, category, or contribution point...");
         searchField.getStyleClass().add("studio-input");
-        searchField.setMinWidth(220);
-        HBox.setHgrow(searchField, Priority.ALWAYS);
+        searchField.setPrefWidth(260);
+        searchField.setMinWidth(180);
         searchField.textProperty().addListener((obs, o, n) -> refreshListAndOverview(false));
 
         configureFilterControls();
@@ -386,16 +392,13 @@ public final class ExtensionsHubView extends BorderPane {
 
         resultCountLabel.getStyleClass().add("status-item-accent");
 
-        FlowPane filterBar = new FlowPane(8, 6,
-            filterCombo, sourceCombo, sortCombo, clearFiltersBtn, resultCountLabel);
-        filterBar.setAlignment(Pos.CENTER_LEFT);
+        FlowPane searchAndFilters = new FlowPane(8, 6,
+            searchField, filterCombo, sourceCombo, sortCombo, clearFiltersBtn, resultCountLabel);
+        searchAndFilters.setAlignment(Pos.CENTER_LEFT);
 
-        HBox searchRow = new HBox(10, searchField, filterBar);
-        searchRow.setAlignment(Pos.CENTER_LEFT);
-
-        // Sections & Progress strip
-        HBox tabsRow = new HBox(
-            6,
+        // Sections strip (FlowPane prevents tab text truncation on narrow 1000x650 windows)
+        FlowPane tabsRow = new FlowPane(
+            6, 6,
             sectionTab(HubSection.CAPTURED),
             sectionTab(HubSection.DISCOVER),
             sectionTab(HubSection.LOCAL_VSCODE),
@@ -404,19 +407,7 @@ public final class ExtensionsHubView extends BorderPane {
         );
         tabsRow.setAlignment(Pos.CENTER_LEFT);
 
-        Region statusSpacer = new Region();
-        HBox.setHgrow(statusSpacer, Priority.ALWAYS);
-
-        discoveryProgress.getStyleClass().add("ext-progress-bar");
-        discoveryProgress.setPrefWidth(140);
-        discoveryProgress.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
-
-        statusSummaryLabel.getStyleClass().add("ext-card-meta");
-
-        HBox tabsAndProgress = new HBox(12, tabsRow, statusSpacer, discoveryProgress, statusSummaryLabel);
-        tabsAndProgress.setAlignment(Pos.CENTER_LEFT);
-
-        VBox header = new VBox(10, topRow, searchRow, tabsAndProgress);
+        VBox header = new VBox(10, titleRow, actionsPane, searchAndFilters, tabsRow);
         header.getStyleClass().add("hub-header");
         header.setPadding(new Insets(16, 20, 12, 20));
         return header;
