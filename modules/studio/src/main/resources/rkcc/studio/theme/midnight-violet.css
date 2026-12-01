@@ -1431,3 +1431,132 @@
     -fx-background-color: -rkcc-bg-elevated;
     -fx-text-fill: -rkcc-text-primary;
 }
+
+/* =========================================================================
+   Milestone 05: Extensions Hub Cards, Compatibility Badges & Details
+   ========================================================================= */
+
+.ext-list-view {
+    -fx-background-color: -rkcc-bg-editor;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 0 1 0 0;
+}
+
+.ext-list-view .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 5 12 5 16;
+}
+
+.ext-list-view .list-cell:selected .ext-card {
+    -fx-background-color: -rkcc-selection;
+    -fx-border-color: -rkcc-accent-primary;
+}
+
+.ext-card {
+    -fx-background-color: -rkcc-bg-sidebar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-padding: 10 12 10 12;
+    -fx-cursor: hand;
+}
+
+.ext-card:hover {
+    -fx-background-color: -rkcc-bg-elevated;
+    -fx-border-color: #454B60;
+}
+
+.ext-card-icon-badge {
+    -fx-background-color: -rkcc-bg-toolbar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-min-width: 34px;
+    -fx-min-height: 34px;
+    -fx-max-width: 34px;
+    -fx-max-height: 34px;
+    -fx-alignment: CENTER;
+}
+
+.ext-card-title {
+    -fx-fill: -rkcc-text-primary;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+.ext-card-highlight {
+    -fx-fill: -rkcc-accent-secondary;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+.ext-card-meta {
+    -fx-text-fill: -rkcc-text-secondary;
+    -fx-font-size: 11px;
+}
+
+.ext-card-desc {
+    -fx-text-fill: #B8BCC9;
+    -fx-font-size: 11.5px;
+}
+
+.ext-pill {
+    -fx-background-color: -rkcc-bg-toolbar;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 1 7 1 7;
+    -fx-font-size: 10px;
+    -fx-text-fill: -rkcc-text-secondary;
+}
+
+.ext-badge-import {
+    -fx-background-color: rgba(125, 211, 165, 0.14);
+    -fx-border-color: rgba(125, 211, 165, 0.45);
+    -fx-text-fill: #7DD3A5;
+}
+
+.ext-badge-host {
+    -fx-background-color: rgba(251, 191, 36, 0.14);
+    -fx-border-color: rgba(251, 191, 36, 0.45);
+    -fx-text-fill: #FBBF24;
+}
+
+.ext-badge-invalid {
+    -fx-background-color: rgba(248, 113, 113, 0.15);
+    -fx-border-color: rgba(248, 113, 113, 0.45);
+    -fx-text-fill: #F87171;
+}
+
+.ext-badge-manifest {
+    -fx-background-color: rgba(167, 139, 250, 0.16);
+    -fx-border-color: rgba(167, 139, 250, 0.45);
+    -fx-text-fill: #C4B5FD;
+}
+
+.ext-badge-neutral {
+    -fx-background-color: rgba(146, 150, 165, 0.14);
+    -fx-border-color: rgba(146, 150, 165, 0.40);
+    -fx-text-fill: #B2B6C4;
+}
+
+.ext-manifest-code {
+    -fx-background-color: #101218;
+    -fx-border-color: -rkcc-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-text-fill: -rkcc-text-primary;
+    -fx-control-inner-background: #101218;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 11.5px;
+}
+
+.ext-progress-bar {
+    -fx-accent: -rkcc-accent-primary;
+    -fx-control-inner-background: -rkcc-bg-editor;
+    -fx-pref-height: 5px;
+}
