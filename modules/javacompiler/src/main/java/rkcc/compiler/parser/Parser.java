@@ -1,0 +1,324 @@
+package rkcc.compiler.parser;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import rkcc.compiler.ast.AssignmentNode;
+import rkcc.compiler.ast.AstNode;
+import rkcc.compiler.ast.BinaryExpressionNode;
+import rkcc.compiler.ast.CharacterLiteralNode;
+import rkcc.compiler.ast.CompilationUnit;
+import rkcc.compiler.ast.Expression;
+import rkcc.compiler.ast.IntegerLiteralNode;
+import rkcc.compiler.ast.Statement;
+import rkcc.compiler.ast.UnaryExpressionNode;
+import rkcc.compiler.ast.VariableDeclarationNode;
+import rkcc.compiler.ast.VariableReferenceNode;
+import rkcc.compiler.core.AbstractTypeParser;
+import rkcc.compiler.core.TypeRegistry;
+import rkcc.compiler.diagnostics.CompilerException;
+import rkcc.compiler.diagnostics.Diagnostic;
+import rkcc.compiler.diagnostics.DiagnosticCode;
+import rkcc.compiler.diagnostics.DiagnosticCollector;
+import rkcc.compiler.diagnostics.SourceLocation;
+import rkcc.compiler.lexer.Token;
+import rkcc.compiler.lexer.TokenStream;
+import rkcc.compiler.lexer.TokenType;
+import rkcc.compiler.types.TypeDescriptor;
+
+/**
+ * Recursive-descent parser for integral variable declarations, assignments, and expressions.
+ *
+ * <p>Uses {@link TypeRegistry} and registered {@link AbstractTypeParser} implementations
+ * to recognize supported declaration types while preserving full backward compatibility
+ * with the default integral-language subset.</p>
+ */
+public final class Parser {
+
+    private final TypeRegistry typeRegistry;
+
+    /**
+     * Creates a parser configured with the default {@link IntegralTypeParser} registered
+     * in a fresh {@link TypeRegistry}.
+     */
+    public Parser() {
+        this(defaultIntegralRegistry());
+    }
+
+    /**
+     * Creates a parser backed by the supplied {@link TypeRegistry}.
+     *
+     * @param typeRegistry non-null type registry providing declaration type parsers
+     */
+    public Parser(TypeRegistry typeRegistry) {
+        if (typeRegistry == null) {
+            throw new IllegalArgumentException("typeRegistry must not be null");
+        }
+        this.typeRegistry = typeRegistry;
+    }
+
+    private static TypeRegistry defaultIntegralRegistry() {
+        TypeRegistry registry = new TypeRegistry();
+        registry.register(new IntegralTypeParser());
+        return registry;
+    }
+
+    /**
+     * Parses statements through EOF.
+     *
+     * @param tokens EOF-terminated token stream
+     * @param diagnostics collector that receives a syntax diagnostic before an error is thrown
+     * @return the parsed compilation unit
+     * @throws IllegalArgumentException if either argument is null
+     * @throws CompilerException if the stream contains invalid syntax
+     */
+    public CompilationUnit parse(TokenStream tokens, DiagnosticCollector diagnostics) {
+        if (tokens == null) {
+            throw new IllegalArgumentException("tokens must not be null");
+        }
+        if (diagnostics == null) {
+            throw new IllegalArgumentException("diagnostics must not be null");
+        }
+        return new ParseSession(tokens, diagnostics, typeRegistry).parseCompilationUnit();
+    }
+
+    private static final int MAX_EXPRESSION_DEPTH = 512;
+
+    private static final class ParseSession {
+        private final TokenStream tokens;
+        private final DiagnosticCollector diagnostics;
+        private final TypeRegistry typeRegistry;
+        private int expressionDepth = 0;
+
+        private ParseSession(
+                TokenStream tokens,
+                DiagnosticCollector diagnostics,
+                TypeRegistry typeRegistry) {
+            this.tokens = tokens;
+            this.diagnostics = diagnostics;
+            this.typeRegistry = typeRegistry;
+        }
+
+        private CompilationUnit parseCompilationUnit() {
+            List<Statement> statements = new ArrayList<>();
+            SourceLocation start = tokens.peek().location();
+            while (!tokens.isAtEnd()) {
+                statements.add(parseStatement());
+            }
+            if (!statements.isEmpty()) {
+                start = statements.get(0).location().orElse(start);
+            }
+            return new CompilationUnit(statements, start);
+        }
+
+        private Statement parseStatement() {
+            Optional<AbstractTypeParser<?>> typeParser = typeRegistry.resolve(tokens.peek());
+            if (typeParser.isPresent() && typeParser.get().supports(tokens)) {
+                return parseVariableDeclaration(typeParser.get());
+            }
+            if (tokens.check(TokenType.IDENTIFIER) && tokens.peek(1).is(TokenType.ASSIGN)) {
+                return parseAssignment();
+            }
+            throw syntaxError(
+                    DiagnosticCode.SYN_UNEXPECTED_TOKEN,
+                    "Expected a supported type declaration or an assignment, but found "
+                            + describe(tokens.peek()),
+                    tokens.peek().location());
+        }
+
+        private VariableDeclarationNode parseVariableDeclaration(AbstractTypeParser<?> typeParser) {
+            Token typeToken = tokens.peek();
+            AstNode parsedType = typeParser.parse(tokens);
+            String typeName = parsedType.typeDescriptor()
+                    .map(TypeDescriptor::typeName)
+                    .orElse(typeToken.lexeme());
+            SourceLocation typeLocation = parsedType.location().orElse(typeToken.location());
+
+            Token name = expect(TokenType.IDENTIFIER, "Expected a variable name after '" + typeName + "'");
+            var initializer = tokens.match(TokenType.ASSIGN)
+                    ? Optional.of(parseExpression())
+                    : Optional.<Expression>empty();
+            expect(
+                    TokenType.SEMICOLON,
+                    DiagnosticCode.SYN_EXPECTED_TOKEN_MISSING,
+                    "Expected ';' after variable declaration");
+            return new VariableDeclarationNode(typeName, name.lexeme(), initializer, typeLocation);
+        }
+
+        private AssignmentNode parseAssignment() {
+            Token name = tokens.advance();
+            expect(TokenType.ASSIGN, DiagnosticCode.SYN_UNEXPECTED_TOKEN, "Expected '=' after assignment target");
+            Expression value = parseExpression();
+            expect(TokenType.SEMICOLON, DiagnosticCode.SYN_EXPECTED_TOKEN_MISSING, "Expected ';' after assignment");
+            return new AssignmentNode(name.lexeme(), value, name.location());
+        }
+
+        private Expression parseExpression() {
+            return parseBitwiseOr();
+        }
+
+        private Expression parseBitwiseOr() {
+            Expression expression = parseBitwiseXor();
+            while (tokens.check(TokenType.BITWISE_OR)) {
+                Token operator = tokens.advance();
+                expression = binary(expression, operator, parseBitwiseXor());
+            }
+            return expression;
+        }
+
+        private Expression parseBitwiseXor() {
+            Expression expression = parseBitwiseAnd();
+            while (tokens.check(TokenType.BITWISE_XOR)) {
+                Token operator = tokens.advance();
+                expression = binary(expression, operator, parseBitwiseAnd());
+            }
+            return expression;
+        }
+
+        private Expression parseBitwiseAnd() {
+            Expression expression = parseShift();
+            while (tokens.check(TokenType.BITWISE_AND)) {
+                Token operator = tokens.advance();
+                expression = binary(expression, operator, parseShift());
+            }
+            return expression;
+        }
+
+        private Expression parseShift() {
+            Expression expression = parseAdditive();
+            while (tokens.check(TokenType.LEFT_SHIFT)
+                    || tokens.check(TokenType.RIGHT_SHIFT)
+                    || tokens.check(TokenType.UNSIGNED_RIGHT_SHIFT)) {
+                Token operator = tokens.advance();
+                expression = binary(expression, operator, parseAdditive());
+            }
+            return expression;
+        }
+
+        private Expression parseAdditive() {
+            Expression expression = parseMultiplicative();
+            while (tokens.check(TokenType.PLUS) || tokens.check(TokenType.MINUS)) {
+                Token operator = tokens.advance();
+                expression = binary(expression, operator, parseMultiplicative());
+            }
+            return expression;
+        }
+
+        private Expression parseMultiplicative() {
+            Expression expression = parseUnary();
+            while (tokens.check(TokenType.STAR)
+                    || tokens.check(TokenType.SLASH)
+                    || tokens.check(TokenType.PERCENT)) {
+                Token operator = tokens.advance();
+                expression = binary(expression, operator, parseUnary());
+            }
+            return expression;
+        }
+
+        private Expression parseUnary() {
+            List<Token> operators = new ArrayList<>();
+            while (tokens.check(TokenType.PLUS)
+                    || tokens.check(TokenType.MINUS)
+                    || tokens.check(TokenType.BITWISE_COMPLEMENT)) {
+                Token op = tokens.advance();
+                if (operators.size() >= MAX_EXPRESSION_DEPTH) {
+                    throw syntaxError(
+                            DiagnosticCode.SYN_INVALID_EXPRESSION,
+                            "Expression nesting exceeds maximum supported depth of " + MAX_EXPRESSION_DEPTH,
+                            op.location());
+                }
+                operators.add(op);
+            }
+            Expression expression = parsePrimary();
+            for (int i = operators.size() - 1; i >= 0; i--) {
+                Token operator = operators.get(i);
+                expression = new UnaryExpressionNode(operator, expression, operator.location());
+            }
+            return expression;
+        }
+
+        private Expression parsePrimary() {
+            if (tokens.check(TokenType.INTEGER_LITERAL)) {
+                Token literal = tokens.advance();
+                return new IntegerLiteralNode(literal.lexeme(), literal.location());
+            }
+            if (tokens.check(TokenType.CHARACTER_LITERAL)) {
+                Token literal = tokens.advance();
+                return new CharacterLiteralNode(literal.lexeme(), literal.location());
+            }
+            if (tokens.check(TokenType.IDENTIFIER)) {
+                Token identifier = tokens.advance();
+                return new VariableReferenceNode(identifier.lexeme(), identifier.location());
+            }
+            if (tokens.match(TokenType.LEFT_PAREN)) {
+                Token leftParen = tokens.previous();
+                expressionDepth++;
+                if (expressionDepth > MAX_EXPRESSION_DEPTH) {
+                    throw syntaxError(
+                            DiagnosticCode.SYN_INVALID_EXPRESSION,
+                            "Expression nesting exceeds maximum supported depth of " + MAX_EXPRESSION_DEPTH,
+                            leftParen.location());
+                }
+                try {
+                    Expression expression = parseExpression();
+                    expect(
+                            TokenType.RIGHT_PAREN,
+                            DiagnosticCode.SYN_EXPECTED_TOKEN_MISSING,
+                            "Expected ')' to close the parenthesized expression opened at "
+                                    + leftParen.location().formatCompact());
+                    return expression;
+                } finally {
+                    expressionDepth--;
+                }
+            }
+
+            Token actual = tokens.peek();
+            DiagnosticCode code = actual.is(TokenType.EOF)
+                    ? DiagnosticCode.SYN_UNEXPECTED_END_OF_INPUT
+                    : DiagnosticCode.SYN_INVALID_EXPRESSION;
+            throw syntaxError(
+                    code,
+                    "Expected an integer literal, variable name, unary operator, or '('; found "
+                            + describe(actual),
+                    actual.location());
+        }
+
+        private Expression binary(Expression left, Token operator, Expression right) {
+            return new BinaryExpressionNode(
+                    left,
+                    operator,
+                    right,
+                    left.location().orElse(operator.location()));
+        }
+
+        private Token expect(TokenType type, String message) {
+            return expect(type, DiagnosticCode.SYN_UNEXPECTED_TOKEN, message);
+        }
+
+        private Token expect(TokenType type, DiagnosticCode code, String message) {
+            if (tokens.check(type)) {
+                return tokens.advance();
+            }
+            Token actual = tokens.peek();
+            DiagnosticCode actualCode = actual.is(TokenType.EOF)
+                    && code == DiagnosticCode.SYN_UNEXPECTED_TOKEN
+                    ? DiagnosticCode.SYN_UNEXPECTED_END_OF_INPUT
+                    : code;
+            throw syntaxError(actualCode, message + "; found " + describe(actual), actual.location());
+        }
+
+        private CompilerException syntaxError(
+                DiagnosticCode code,
+                String message,
+                SourceLocation location) {
+            CompilerException exception = new CompilerException(Diagnostic.error(code, message, location));
+            diagnostics.report(exception.getDiagnostic());
+            return exception;
+        }
+
+        private static String describe(Token token) {
+            String lexeme = token.is(TokenType.EOF) ? "<EOF>" : "'" + token.lexeme() + "'";
+            return token.type() + " " + lexeme + " at " + token.location().formatCompact();
+        }
+    }
+}
