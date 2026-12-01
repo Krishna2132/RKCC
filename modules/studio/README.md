@@ -50,7 +50,6 @@ mvn javafx:run
 - [Language Support](docs/LANGUAGE_SUPPORT.md)
 - [Syntax Highlighting](docs/SYNTAX_HIGHLIGHTING.md)
 - [Editor Architecture & Neovim Readiness](docs/EDITOR_ARCHITECTURE.md)
-- [Extension Compatibility](docs/EXTENSION_COMPATIBILITY.md)
 - [Performance Report](docs/PERFORMANCE_REPORT.md)
 - [Workspace Management & Explorer](docs/WORKSPACE_MANAGEMENT.md)
 - [Feature Matrix](docs/FEATURE_MATRIX.md)
