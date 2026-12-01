@@ -245,6 +245,14 @@ public final class MainShell extends StackPane {
         registerAllCommands();
         bindPreferenceListeners();
         editorWorkspace.attachSpecialViews(welcomeView, extensionsHubView, settingsView);
+        services.extensionDiscoveryService().registry().addListener(inv ->
+            javafx.application.Platform.runLater(() -> sidebarPane.setExtensionsSummaryText(
+                "Captured: " + inv.summary().totalDiscovered()
+                    + " (" + inv.summary().importCandidates() + " import candidates, "
+                    + inv.summary().requiresHostCount() + " require host) · Installed in RKCC: 0."
+            ))
+        );
+        services.extensionDiscoveryService().restorePersistedInventoryIfPresent();
         refreshRecentProjects();
         syncShellState();
         notifications.notify(
@@ -578,17 +586,51 @@ public final class MainShell extends StackPane {
             "Escape", this::hasActivePopup, this::closeActivePopups));
 
         // Extensions
-        reg.register(cmd(StudioCommands.EXTENSIONS_BROWSE, "Extensions", "Browse Extensions", "Browse Extensions Hub",
-            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.AVAILABLE)));
-        reg.register(cmd(StudioCommands.EXTENSIONS_INSTALLED, "Extensions", "Installed Extensions", "View installed extensions",
-            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.INSTALLED)));
-        reg.register(cmd(StudioCommands.EXTENSIONS_RECOMMENDED, "Extensions", "Recommended Extensions", "View recommended extensions",
-            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.RECOMMENDED)));
-        reg.register(cmd(StudioCommands.EXTENSIONS_UPDATES, "Extensions", "Check Extension Updates", "Check extension updates",
-            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.UPDATE_AVAILABLE)));
-        reg.register(cmd(StudioCommands.EXTENSIONS_INSTALL_VSIX, "Extensions", "Install from VSIX...", "Inspect a local .vsix extension package",
+        reg.register(cmd(StudioCommands.EXTENSIONS_DISCOVER, "Extensions", "Discover Local Extensions",
+            "Run Python VS Code extension discovery and capture inventory",
             "", () -> true, () -> {
-                openExtensionsTab(ExtensionEntry.Status.INSTALLED);
+                openExtensionsTab(ExtensionEntry.Status.AVAILABLE);
+                extensionsHubView.triggerDiscoverLocalExtensions();
+            }));
+        reg.register(cmd(StudioCommands.EXTENSIONS_REFRESH, "Extensions", "Refresh Extension Inventory",
+            "Re-run extension discovery and refresh metadata",
+            "", () -> true, () -> {
+                openExtensionsTab(ExtensionEntry.Status.AVAILABLE);
+                extensionsHubView.triggerRefreshDiscovery();
+            }));
+        reg.register(cmd(StudioCommands.EXTENSIONS_IMPORT_INVENTORY, "Extensions", "Import Extension Inventory...",
+            "Load a structured JSON extension inventory file",
+            "", () -> true, () -> {
+                openExtensionsTab(ExtensionEntry.Status.AVAILABLE);
+                extensionsHubView.triggerImportInventory();
+            }));
+        reg.register(cmd(StudioCommands.EXTENSIONS_COMPATIBILITY, "Extensions", "Show Extension Compatibility",
+            "View preliminary compatibility breakdown across discovered extensions",
+            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.RECOMMENDED)));
+        reg.register(cmd(StudioCommands.EXTENSIONS_OPEN_DIRECTORY, "Extensions", "Open Extensions Directory",
+            "Open RKCC Studio's dedicated extension storage directory",
+            "", () -> true, () -> extensionsHubView.openExtensionsStorageDirectory()));
+        reg.register(cmd(StudioCommands.EXTENSIONS_SETTINGS, "Extensions", "Open Extension Settings",
+            "Open Studio preferences and view extension storage configuration",
+            "", () -> true, () -> {
+                editorWorkspace.showSpecialView(EditorWorkspacePane.SpecialViewKind.SETTINGS);
+                notifications.notify(
+                    NotificationService.Level.INFO,
+                    "Extension storage directory: "
+                        + services.extensionDiscoveryService().storagePaths().rootDirectory()
+                );
+            }));
+        reg.register(cmd(StudioCommands.EXTENSIONS_BROWSE, "Extensions", "Browse Captured Extensions", "Browse Extensions Hub",
+            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.AVAILABLE)));
+        reg.register(cmd(StudioCommands.EXTENSIONS_INSTALLED, "Extensions", "Installed Extensions", "View extensions installed inside RKCC Studio",
+            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.INSTALLED)));
+        reg.register(cmd(StudioCommands.EXTENSIONS_RECOMMENDED, "Extensions", "Recommended Extensions", "View declarative import candidate extensions",
+            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.RECOMMENDED)));
+        reg.register(cmd(StudioCommands.EXTENSIONS_UPDATES, "Extensions", "Check Extension Updates", "Review captured extensions and compatibility status",
+            "", () -> true, () -> openExtensionsTab(ExtensionEntry.Status.UPDATE_AVAILABLE)));
+        reg.register(cmd(StudioCommands.EXTENSIONS_INSTALL_VSIX, "Extensions", "Inspect VSIX Package...", "Inspect a local .vsix extension package read-only",
+            "", () -> true, () -> {
+                openExtensionsTab(ExtensionEntry.Status.AVAILABLE);
                 extensionsHubView.triggerInstallFromVsix();
             }));
 

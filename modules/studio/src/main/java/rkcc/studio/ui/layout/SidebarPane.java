@@ -46,6 +46,8 @@ public final class SidebarPane extends VBox {
     private final Runnable onCollapse;
 
     private ActivityRail.Section currentSection = ActivityRail.Section.EXPLORER;
+    private String extensionsSummaryText =
+        "Discover local VS Code extensions read-only, import JSON inventories, or inspect .vsix packages.";
     private final ScrollPane scroll;
     private final VBox explorerOpenEditorsBox = new VBox(2);
     private final VBox explorerSectionBox = new VBox(6);
@@ -311,23 +313,53 @@ public final class SidebarPane extends VBox {
         }
     }
 
+    public void setExtensionsSummaryText(String summaryText) {
+        this.extensionsSummaryText = (summaryText == null || summaryText.isBlank())
+            ? "Discover local VS Code extensions read-only, import JSON inventories, or inspect .vsix packages."
+            : summaryText;
+        if (currentSection == ActivityRail.Section.EXTENSIONS) {
+            showSection(ActivityRail.Section.EXTENSIONS);
+        }
+    }
+
     private void renderExtensionsSidebar() {
-        Label info = new Label(
-            "No installed extensions yet. Marketplace browsing & VSIX host runtime arrive in Milestone 05.");
+        Label info = new Label(extensionsSummaryText);
         info.getStyleClass().add("empty-state-body");
         info.setWrapText(true);
 
+        Button discoverBtn = new Button("Discover Local Extensions");
+        discoverBtn.getStyleClass().add("primary-button");
+        discoverBtn.setMaxWidth(Double.MAX_VALUE);
+        discoverBtn.setOnAction(e -> commandRegistry.execute(StudioCommands.EXTENSIONS_DISCOVER));
+
         Button hubBtn = new Button("Open Extensions Hub");
-        hubBtn.getStyleClass().add("primary-button");
+        hubBtn.getStyleClass().add("secondary-button");
         hubBtn.setMaxWidth(Double.MAX_VALUE);
         hubBtn.setOnAction(e -> commandRegistry.execute(StudioCommands.OPEN_EXTENSIONS));
 
-        Button vsixBtn = new Button("Install from VSIX...");
-        vsixBtn.getStyleClass().add("header-action-button");
+        Button importBtn = new Button("Import Inventory JSON...");
+        importBtn.getStyleClass().add("secondary-button");
+        importBtn.setMaxWidth(Double.MAX_VALUE);
+        importBtn.setOnAction(e -> commandRegistry.execute(StudioCommands.EXTENSIONS_IMPORT_INVENTORY));
+
+        Button vsixBtn = new Button("Inspect VSIX Package...");
+        vsixBtn.getStyleClass().add("secondary-button");
         vsixBtn.setMaxWidth(Double.MAX_VALUE);
         vsixBtn.setOnAction(e -> commandRegistry.execute(StudioCommands.EXTENSIONS_INSTALL_VSIX));
 
-        bodyContainer.getChildren().addAll(info, hubBtn, vsixBtn);
+        Button compatBtn = new Button("Compatibility Overview");
+        compatBtn.getStyleClass().add("secondary-button");
+        compatBtn.setMaxWidth(Double.MAX_VALUE);
+        compatBtn.setOnAction(e -> commandRegistry.execute(StudioCommands.EXTENSIONS_COMPATIBILITY));
+
+        Button dirBtn = new Button("Open Extensions Directory");
+        dirBtn.getStyleClass().add("secondary-button");
+        dirBtn.setMaxWidth(Double.MAX_VALUE);
+        dirBtn.setOnAction(e -> commandRegistry.execute(StudioCommands.EXTENSIONS_OPEN_DIRECTORY));
+
+        bodyContainer.getChildren().addAll(
+            info, discoverBtn, hubBtn, importBtn, vsixBtn, compatBtn, dirBtn
+        );
     }
 
     private void renderSettingsSidebar() {
