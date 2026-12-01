@@ -1,6 +1,8 @@
 target/
 *.log
 *.vsix
+__pycache__/
+*.py[cod]
 .rkcc-studio/
 extension-captures/
 local-inventory/
