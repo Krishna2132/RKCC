@@ -148,3 +148,37 @@
 ### Known Limitations & Pending Tasks
 - **Multi-Cursor Editing (`Pending`)**: Deferred honestly because RichTextFX `0.11.7` `CodeArea` supports a single `CaretSelectionBind`; documented in `EDITOR_ARCHITECTURE.md` and `PROGRESS.md`.
 - **Semantic Analysis, Terminal & JGit**: `JavaCompiler` diagnostics, LSP4J, PTY Terminal, JGit, and the supervisor's VS Code extension capture script remain scheduled for Milestone 05.
+
+---
+
+## Milestone 05 — VS Code Extension Capture, Discovery & Compatibility Foundation
+
+- **Milestone**: 05
+- **Branch**: `krishna/editor-workspace` (continuing from `1fbe90c`; `krishna/code-editor` and PR #3 untouched)
+- **Start Time**: `2026-12-01T02:34:55+05:30`
+- **End Time**: `2026-12-02T02:20:00+05:30`
+- **Elapsed Wall-Clock Span**: 23 hours 45 minutes 5 seconds (spanning background agent pauses/restarts between sessions; actual focused active work within the daily 4-hour implementation budget)
+
+### Implemented Features
+1. **Granular Git Policy & Extension Research (`AGENTS.md`, `VSCODE_EXTENSION_RESEARCH.md`)**:
+   - Updated `AGENTS.md` to enforce incremental Conventional Commits per logical component starting with Milestone 05.
+   - Documented VS Code extension package manifests (`package.json`, `package.nls.json`), VSIX OPC zip layouts, Node.js Extension Host RPC, LSP/DAP, TextMate grammars, Open VSX vs. MS Marketplace licensing boundaries, Neovim plugin architectural comparison, and 7 separated extension lifecycle stages.
+2. **Python VS Code Extension Capture Script (`scripts/capture-vscode-extensions.py`)**:
+   - Built Python 3 stdlib read-only discovery CLI supporting `--source` (`auto`, `all`, `cli`, `vscode`, `insiders`, `dir`), `--extensions-dir`, `--output`, `--format` (`json`/`csv`), `--include`, `--exclude`, `--dry-run`, `--verbose`, and `--help`.
+   - Integrated `code --list-extensions --show-versions`, `%USERPROFILE%\.vscode\extensions`, Insiders, NLS `%key%` localization, traversal/URL validation, multi-version duplicate preservation, atomic temp-file writes, and preliminary compatibility classification.
+3. **Java Extension Architecture & Hardened VSIX Inspector (`rkcc.studio.extensions`)**:
+   - Implemented `ExtensionStatus`, `ExtensionSource`, `ExtensionContribution`, `ExtensionManifest`, `ExtensionCompatibilityReport`, `ExtensionDescriptor`, `ExtensionInventory`, `ExtensionStoragePaths` (`%LOCALAPPDATA%\RKCCStudio\extensions`), `ExtensionCompatibilityAnalyzer`, `ExtensionRegistry`, Jackson `ExtensionInventoryRepository`, `ExtensionSearchService`, `PythonEnvironmentDetector`, `ExtensionCaptureService` (async `ProcessBuilder`, timeout, cancellation, and Java fallback), `VsixInspectionService` (Zip Slip, absolute paths, traversal, entry/size/compression-ratio guards, executable artifact reporting), and `ExtensionDiscoveryService`.
+4. **Functional Extensions Hub UI, Menus & Commands (`rkcc.studio.ui`, `StudioCommands`, `StudioMenuBar`, `SidebarPane`, `MainShell`)**:
+   - Upgraded `ExtensionsHubView` with `ExtensionCardListCell` (search highlights, fallback category icons, compatibility pills, no fake metrics) and `ExtensionDetailsPane` (`Copy Extension ID`, `Inspect Manifest`, `View Contribution Details`, `Reveal Local Extension Directory`, validated `Open Repository Link`, `Refresh Metadata`, disabled Milestone 06 install controls).
+   - Added discovery/compatibility/import/directory commands to `StudioCommands`, `StudioMenuBar`, `CommandPaletteOverlay`, and `SidebarPane`, plus persisted inventory reload across restarts.
+
+### Real Discovery & Testing Results
+- **Real Local VS Code Capture (`code --version` = `1.148.0`)**:
+  - `code --list-extensions --show-versions`: `45` entries listed.
+  - `capture-vscode-extensions.py --source auto --verbose`: **`47` extensions discovered** across `VSCODE_CLI(ok:45)` and `VSCODE_DEFAULT_DIR(ok:47)`, **`47` valid manifests**, **`0` invalid**, **`1` duplicate preserved** (`openai.chatgpt` `@26.1106.51428` & `@26.1120.50957`), **`3` declarative import candidates** (`ms-vscode.cpptools-themes`, `mikestead.dotenv`, `onecentlin.laravel5-snippets`), **`43` host-required**, **`1` manifest-valid unknown** (`onecentlin.laravel-extension-pack`).
+- **Python Test Suite (`python -m unittest discover -s modules/studio/scripts -v`)**: **Passed** (`6` tests ran in `0.20s`–`0.25s`, `0` failures, `0` errors).
+- **Java Maven Verification (`mvn -o -f modules/studio/pom.xml clean verify`)**: **Passed** (`53` tests ran across `22` test classes, `0` failures, `0` errors, `0` skipped — including `VsixInspectionSecurityTest`, `ExtensionArchitectureTest`, `ExtensionsHubViewTest`, and all Milestones 01–04 tests).
+- **Live JavaFX Window & Screenshots (`docs/screenshots/milestone-05/`)**: Launched and captured `01-extensions-hub-captured.png`, `02-extensions-hub-compatibility.png`, `03-extensions-hub-resized-1000x650.png`, and `04-editor-syntax-regression.png`; visually detected and fixed card right-edge clipping, `.secondary-button` vector icon contrast, and narrow `1000x650` header wrapping before committing.
+
+### Known Limitations & Pending Tasks
+- Declarative resource import (`themes`, `snippets`, `languages`, `grammars`) and extension installation/activation remain disabled pending Milestone 06; VS Code JS Extension Host, LSP4J, JGit, PTY Terminal, and interactive desktop file-chooser clicks under `WinSta0\exebox-*` isolation are documented in `PROGRESS.md` and `EXTENSION_SECURITY.md`.

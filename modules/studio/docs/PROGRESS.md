@@ -10,7 +10,26 @@
 **Status**: Completed (Approved)
 
 ## Milestone 04 — Advanced Code Editing, Syntax Highlighting & Extensible Language Support
-**Status**: Completed (awaiting user review before Milestone 05)
+**Status**: Completed (Approved baseline on `krishna/editor-workspace`)
+
+## Milestone 05 — VS Code Extension Capture, Discovery & Compatibility Foundation
+**Status**: Completed (awaiting user review & push approval before Milestone 06)
+
+### Completed Deliverables
+- [x] Replaced single-milestone commit workflow with permanent granular Conventional Commits policy in `AGENTS.md`, preserving Milestones 01–04 and Pull Request #3 (`krishna/code-editor`) untouched.
+- [x] Researched VS Code extension manifests, Extension Host IPC, VSIX packaging, LSP/DAP, and Neovim plugin differences (`docs/VSCODE_EXTENSION_RESEARCH.md`).
+- [x] Created Python 3 stdlib capture script (`scripts/capture-vscode-extensions.py`) supporting `code --list-extensions --show-versions`, `%USERPROFILE%\.vscode\extensions`, Insiders, `--extensions-dir`, `--source`, `--output`, `--format` (`json`/`csv`), `--include`, `--exclude`, `--dry-run`, `--verbose`, NLS resolution, and duplicate version preservation.
+- [x] Implemented Java extension domain, storage (`%LOCALAPPDATA%\RKCCStudio\extensions`), compatibility analyzer (`ExtensionCompatibilityAnalyzer`), Jackson repository (`ExtensionInventoryRepository`), registry (`ExtensionRegistry`), search/sort engine (`ExtensionSearchService`), Python detector & async capture runner (`ExtensionCaptureService`), and hardened VSIX inspector (`VsixInspectionService`).
+- [x] Upgraded `ExtensionsHubView`, `ExtensionCardListCell`, `ExtensionDetailsPane`, `StudioCommands`, `StudioMenuBar`, `SidebarPane`, and `MainShell` with real discovery, filtering, sorting, manifest JSON viewer, repository link/directory actions, and cross-restart inventory persistence.
+- [x] Verified real local VS Code discovery (`47` real extensions across `45` CLI + `47` local directories, including `1` multi-version duplicate and `3` declarative import candidates), `6` Python `unittest` tests, and `53` Maven JUnit 5 tests (`mvn clean verify`).
+- [x] Captured and inspected live Midnight Violet desktop screenshots under `docs/screenshots/milestone-05/`, fixing extension card width fitting, button icon contrast, and `1000x650` header flow wrapping.
+- [x] Documented pipeline, inventory schema, compatibility rules, security boundaries, Mermaid architecture diagram, and compiler-centric extension hooks.
+
+### Pending / Remaining TODO Tasks (Honest Scope Boundaries)
+- [ ] **Milestone 06 — Declarative Extension Resource Import**: Safely ingest `themes`, `snippets`, `languages`, and `grammars` into `ThemeManager`, `SnippetRegistry`, and `LanguageRegistry` with explicit user consent.
+- [ ] **Milestone 06+ — JavaCompiler Diagnostics, LSP4J, JGit, Integrated Terminal & Multi-File Replace**: Tracked in `ROADMAP.md` without placeholder implementations.
+- [ ] **Future Milestones — Permission-Gated Extension Host, Open VSX API, Neovim RPC & Supervisor Compiler Visualization Hooks** (AST/IR/MLIR/LLVM/x86/registers, awaiting supervisor approval).
+- [ ] **Multi-Cursor Editing (`Add Cursor Above/Below`, `Select Next/All Occurrences`)**: Still pending RichTextFX `CodeArea` custom multi-caret support.
 
 ### Completed Deliverables
 - [x] Verified Git state and created continuation branch `krishna/editor-workspace` preserving `krishna/code-editor` (`2f7a9f5`) and Pull Request #3 untouched.
@@ -28,7 +47,5 @@
 - [x] Automated JUnit 5 + JavaFX UI + 100/1k/10k benchmark tests (`46` passing tests via `mvn clean verify`) and live application screenshots captured under `docs/screenshots/milestone-04/` (fixing `SizeTracker`/`EditorGuideCanvas` pre-layout NPE and `SettingsView` button/combobox Midnight Violet contrast).
 - [x] Created `LANGUAGE_SUPPORT.md`, `SYNTAX_HIGHLIGHTING.md`, `EDITOR_ARCHITECTURE.md`, `EXTENSION_COMPATIBILITY.md`, `PERFORMANCE_REPORT.md`, and updated all milestone tracking docs.
 
-### Pending / Remaining TODO Tasks (Honest Scope Boundaries)
+### Pending / Remaining TODO Tasks (Milestone 04 Carryover — Kept Open)
 - [ ] **Multi-Cursor Editing (`Add Cursor Above/Below`, `Select Next/All Occurrences`)**: Pending — deferred honestly because RichTextFX `0.11.7` binds `CodeArea` to a single `CaretSelectionBind`; reliable multi-caret rendering requires custom skin/caret layers or alternate backend.
-- [ ] **Milestone 05 — `JavaCompiler` Diagnostics, LSP4J, PTY Terminal, JGit, Multi-file Replace & VS Code Extension Capture Script**
-- [ ] **Future Milestones — Neovim Msgpack-RPC Adapter (`EditorSurface`) & Supervisor Reverse-Engineering Requirement**

@@ -27,13 +27,16 @@
 - Language-aware indentation, line/block comments, delete/insert line operations, whitespace trimming, and tab/space indentation conversions.
 - Real code folding (`Fold`/`Unfold` blocks & All across Brace, Indentation, and Markdown), interactive `CodeMinimap`, viewport `EditorGuideCanvas`, `StickyScrollHeader`, clickable Status Bar `LanguagePickerOverlay`, `SnippetPickerOverlay`, and horizontal/vertical Split Editor Groups sharing synchronized `DocumentModel` state.
 
-## Milestone 05 — LSP4J, Diagnostics, Integrated Terminal & VS Code Extension Capture (Planned)
-- `JavaCompiler` diagnostics and LSP4J client wiring (`Go to Definition`, `Go to References`, `Go to Symbol`) for Java, C/C++, and Python.
-- Real OS PTY integrated terminal (`Terminal` menu & dock) and Run/Debug configurations.
-- JGit repository status, branch detection, and diff gutter (`Source Control`).
-- **VS Code Extension Capture & Manifest Compatibility**: Dedicated script for capturing VS Code extensions (supervisor requirement), JSON/TextMate grammar ingestion, local `.vsix` extension installation, and compatible studio extension host runtime.
-- Multi-file `Replace in Files` preview & batch undo.
+## Milestone 05 — VS Code Extension Capture, Discovery & Compatibility Foundation (Completed)
+- Standalone Python 3 stdlib capture script (`scripts/capture-vscode-extensions.py`) with CLI discovery, directory scanning, NLS localization resolution, duplicate/multi-version preservation, preliminary compatibility classification, and atomic JSON/CSV inventory emission.
+- Hardened read-only VSIX archive inspector (`VsixInspectionService`), Jackson inventory persistence (`ExtensionInventoryRepository`), async Java capture orchestration with cancellation & Python-missing fallback (`ExtensionCaptureService`), and dedicated user extension storage (`%LOCALAPPDATA%\RKCCStudio\extensions`).
+- Upgraded functional Midnight Violet `ExtensionsHubView` (`ExtensionCardListCell`, `ExtensionDetailsPane`, search/filtering/sorting, manifest inspection, commands/menus/sidebar integration).
+
+## Milestone 06 — Declarative Extension Resource Import & Compiler/LSP Foundations (Planned)
+- Safe declarative JSON import for VS Code themes (`ThemeManager`), language configurations (`LanguageRegistry`), snippets (`SnippetRegistry`), and TextMate grammar adapters (no arbitrary third-party JS execution without explicit trust/sandbox).
+- `JavaCompiler` diagnostics, LSP4J client integration (`Go to Definition`, `Go to References`, `Go to Symbol`), real OS PTY integrated terminal, JGit repository status, and multi-file `Replace in Files` preview.
+- **Compiler-Centric Studio Visualizations (Proposed — Awaiting Supervisor Approval)**: Live lexer token inspection, AST visualization, IR/MLIR/LLVM optimization pass visualization, x86 assembly emission, CPU register/memory view, and `JavaCompiler` hook panels.
 
 ## Future Specialized Integrations (Pending — Not Yet Implemented)
-- **Neovim RPC Integration (`rkcc.studio.neovim`)**: Embedded Neovim Msgpack-RPC integration leveraging the `EditorSurface` / `DocumentModel` abstraction.
-- **Supervisor Reverse-Engineering Requirement**: Planned analysis/inspection capabilities aligned with RKCC compiler targets; tracked as a future milestone and not claimed as implemented.
+- **Neovim RPC Integration (`rkcc.studio.neovim`)**: Embedded Neovim Msgpack-RPC integration leveraging `EditorSurface` / `DocumentModel` and pluggable `ExtensionSource`.
+- **Permission-Scoped Extension Host**: Explicit sandboxed runtime if third-party JS execution is introduced in future milestones.
