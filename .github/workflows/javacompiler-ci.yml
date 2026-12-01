@@ -1,0 +1,111 @@
+name: JavaCompiler CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'krishna/**'
+    paths:
+      - 'modules/javacompiler/**'
+      - '.github/workflows/javacompiler-ci.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'modules/javacompiler/**'
+      - '.github/workflows/javacompiler-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-verification:
+    name: JavaCompiler Windows Verification
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'maven'
+          cache-dependency-path: modules/javacompiler/pom.xml
+
+      - name: Run Maven verify for modules/javacompiler
+        run: mvn -B -f modules/javacompiler/pom.xml clean verify
+
+      - name: Upload Windows Surefire and JaCoCo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: javacompiler-windows-reports
+          path: |
+            modules/javacompiler/target/surefire-reports/**
+            modules/javacompiler/target/site/jacoco/**
+
+  linux-native-verification:
+    name: JavaCompiler Linux x86-64 NASM Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RKCC_NATIVE_REQUIRED: "true"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'maven'
+          cache-dependency-path: modules/javacompiler/pom.xml
+
+      - name: Install NASM and GNU binutils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm binutils
+          nasm -v
+          ld --version
+
+      - name: Run strict Maven verify (native ELF64 execution & differential tests)
+        run: mvn -B -f modules/javacompiler/pom.xml clean verify -Drkcc.native.required=true
+
+      - name: Ensure zero skipped tests in Linux native verification
+        run: |
+          python3 -c '
+          import glob, sys, xml.etree.ElementTree as ET
+          total_tests = 0
+          total_skipped = 0
+          for f in sorted(glob.glob("modules/javacompiler/target/surefire-reports/TEST-*.xml")):
+              root = ET.parse(f).getroot()
+              t = int(root.attrib["tests"])
+              s = int(root.attrib["skipped"])
+              total_tests += t
+              total_skipped += s
+              if s > 0:
+                  print(f"UNEXPECTED SKIP in {f}: {s}")
+          print(f"Linux Surefire total={total_tests}, skipped={total_skipped}")
+          sys.exit(1 if total_skipped > 0 else 0)
+          '
+
+      - name: Execute sample programs natively via CompilerCli
+        working-directory: modules/javacompiler
+        run: |
+          java -cp target/classes rkcc.compiler.integration.CompilerCli --input examples/01_basic_arithmetic.java --run
+          java -cp target/classes rkcc.compiler.integration.CompilerCli --input examples/02_integral_types.java --run
+          java -cp target/classes rkcc.compiler.integration.CompilerCli --input examples/03_bitwise_and_overflow.java --run
+
+      - name: Upload Linux Surefire and JaCoCo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: javacompiler-linux-native-reports
+          path: |
+            modules/javacompiler/target/surefire-reports/**
+            modules/javacompiler/target/site/jacoco/**
