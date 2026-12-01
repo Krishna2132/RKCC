@@ -342,12 +342,13 @@ public final class ExtensionsHubView extends BorderPane {
         HBox.setHgrow(titleBox, Priority.ALWAYS);
 
         discoveryProgress.getStyleClass().add("ext-progress-bar");
-        discoveryProgress.setPrefWidth(130);
+        discoveryProgress.setPrefWidth(120);
         discoveryProgress.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
 
         statusSummaryLabel.getStyleClass().add("ext-card-meta");
+        statusSummaryLabel.setMinWidth(Region.USE_PREF_SIZE);
 
-        HBox titleRow = new HBox(12, icon, titleBox, discoveryProgress, statusSummaryLabel);
+        HBox titleRow = new HBox(12, icon, titleBox);
         titleRow.setAlignment(Pos.CENTER_LEFT);
 
         discoverBtn.setGraphic(new FontIcon(Codicons.SEARCH));
@@ -403,7 +404,9 @@ public final class ExtensionsHubView extends BorderPane {
             sectionTab(HubSection.DISCOVER),
             sectionTab(HubSection.LOCAL_VSCODE),
             sectionTab(HubSection.INSTALLED),
-            sectionTab(HubSection.COMPATIBILITY)
+            sectionTab(HubSection.COMPATIBILITY),
+            discoveryProgress,
+            statusSummaryLabel
         );
         tabsRow.setAlignment(Pos.CENTER_LEFT);
 
