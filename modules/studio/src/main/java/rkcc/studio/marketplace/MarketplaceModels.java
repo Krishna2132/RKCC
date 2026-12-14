@@ -451,7 +451,7 @@ public final class MarketplaceModels {
         String availableVersion,
         MarketplaceTargetPlatform targetPlatform,
         boolean preRelease,
-        InstalledExtensionStatus installedStatus,
+        InstalledExtensionStatus.LifecycleState installedStatus,
         ExtensionVersion releaseMetadata
     ) {
     }
