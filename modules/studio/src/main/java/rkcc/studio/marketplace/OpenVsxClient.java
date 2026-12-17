@@ -334,7 +334,7 @@ public final class OpenVsxClient implements MarketplaceRegistryProvider {
             }
         }
         MarketplaceHttpClient.HttpDataResult res = httpClient.getBoundedBytes(
-            rawUrl, MarketplaceHttpClient.MAX_TEXT_ASSET_BYTES, accept, cancelRequested);
+            rawUrl, MarketplaceHttpClient.MAX_TEXT_ASSET_BYTES, accept, true, cancelRequested);
         if (res.success()) {
             String text = res.bodyAsUtf8();
             cacheRepository.put(cacheKey, text, effectiveTtl());
