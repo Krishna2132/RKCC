@@ -1169,8 +1169,9 @@ public final class ExtensionsHubView extends BorderPane {
         mktLoadMoreBtn.getStyleClass().add("secondary-button");
         mktLoadMoreBtn.setMaxWidth(Double.MAX_VALUE);
         mktLoadMoreBtn.setOnAction(e -> triggerLoadMoreMarketplace());
+        marketplacePaginationBar.getStyleClass().add("marketplace-pagination-bar");
         marketplacePaginationBar.setAlignment(Pos.CENTER);
-        marketplacePaginationBar.setPadding(new Insets(6, 12, 10, 12));
+        marketplacePaginationBar.setPadding(new Insets(8, 12, 10, 12));
         marketplacePaginationBar.getChildren().setAll(mktLoadMoreBtn);
         HBox.setHgrow(mktLoadMoreBtn, Priority.ALWAYS);
         marketplacePaginationBar.setVisible(false);
@@ -1178,6 +1179,7 @@ public final class ExtensionsHubView extends BorderPane {
 
         VBox.setVgrow(marketplaceCenterHolder, Priority.ALWAYS);
         marketplaceCenterHolder.getChildren().setAll(marketplaceListView);
+        marketplaceListContainer.getStyleClass().add("marketplace-list-container");
         marketplaceListContainer.getChildren().setAll(
             marketplaceStatusBanner, marketplaceCenterHolder, marketplacePaginationBar
         );
