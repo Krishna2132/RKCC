@@ -115,6 +115,7 @@ public final class MarketplaceIconLoader {
             trimmedUrl,
             MarketplaceHttpClient.MAX_ICON_BYTES,
             "image/png, image/jpeg, image/gif, image/bmp",
+            true,
             cancelRequested
         );
         if (!res.success() || res.body() == null || res.body().length < 8) {
