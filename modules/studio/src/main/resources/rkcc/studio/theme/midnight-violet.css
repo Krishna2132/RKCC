@@ -1712,6 +1712,22 @@
 }
 
 /* Milestone 07 Open VSX Marketplace Styling */
+.ext-card-title-match {
+    -fx-fill: #D8B4FE;
+    -fx-font-size: 13.5px;
+    -fx-font-weight: 700;
+}
+
+.marketplace-list-container {
+    -fx-background-color: -rkcc-bg-editor;
+}
+
+.marketplace-pagination-bar {
+    -fx-background-color: -rkcc-bg-panel;
+    -fx-border-color: -rkcc-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
 .ext-list-banner {
     -fx-background-color: rgba(167, 139, 250, 0.10);
     -fx-border-color: rgba(167, 139, 250, 0.35);
