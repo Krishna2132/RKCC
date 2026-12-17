@@ -83,6 +83,16 @@ public final class MarketplaceHttpClient {
         String acceptHeader,
         BooleanSupplier cancelRequested
     ) {
+        return getBoundedBytes(rawUrl, maxBytes, acceptHeader, false, cancelRequested);
+    }
+
+    public HttpDataResult getBoundedBytes(
+        String rawUrl,
+        long maxBytes,
+        String acceptHeader,
+        boolean allowExternalCdnHost,
+        BooleanSupplier cancelRequested
+    ) {
         URI uri;
         try {
             uri = validatePermittedUrl(rawUrl, false);
@@ -99,7 +109,7 @@ public final class MarketplaceHttpClient {
             }
             try {
                 HttpResponse<InputStream> response = sendWithValidatedRedirects(
-                    uri, acceptHeader, DEFAULT_REQUEST_TIMEOUT_SECONDS, false, cancelRequested);
+                    uri, acceptHeader, DEFAULT_REQUEST_TIMEOUT_SECONDS, allowExternalCdnHost, cancelRequested);
                 if (response == null) {
                     return cancelledBytesResult();
                 }
