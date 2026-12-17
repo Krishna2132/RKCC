@@ -1723,7 +1723,7 @@
 }
 
 .marketplace-pagination-bar {
-    -fx-background-color: -rkcc-bg-panel;
+    -fx-background-color: -rkcc-bg-sidebar;
     -fx-border-color: -rkcc-border transparent transparent transparent;
     -fx-border-width: 1 0 0 0;
 }
