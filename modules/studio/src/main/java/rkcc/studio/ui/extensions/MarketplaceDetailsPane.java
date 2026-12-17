@@ -17,6 +17,7 @@ import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
@@ -414,7 +415,19 @@ public final class MarketplaceDetailsPane extends VBox {
             actionButtons.getChildren().add(homeBtn);
         }
 
-        HBox pickerRow = new HBox(8, new Label("Version:"), verCombo, new Label("Target:"), targetCombo);
+        Label verLbl = new Label("Version:");
+        verLbl.getStyleClass().add("empty-state-body");
+        verLbl.setMinWidth(Region.USE_PREF_SIZE);
+        HBox verGroup = new HBox(6, verLbl, verCombo);
+        verGroup.setAlignment(Pos.CENTER_LEFT);
+
+        Label targetLbl = new Label("Target:");
+        targetLbl.getStyleClass().add("empty-state-body");
+        targetLbl.setMinWidth(Region.USE_PREF_SIZE);
+        HBox targetGroup = new HBox(6, targetLbl, targetCombo);
+        targetGroup.setAlignment(Pos.CENTER_LEFT);
+
+        FlowPane pickerRow = new FlowPane(12, 6, verGroup, targetGroup);
         pickerRow.setAlignment(Pos.CENTER_LEFT);
         controlsArea.getChildren().addAll(pickerRow, actionButtons);
 
