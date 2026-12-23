@@ -3,10 +3,10 @@ package rkcc.benchmark;
 import java.util.Map;
 
 /**
- * Integration contract for Janesh's upcoming TAC/IR, optimization pass, and graph generation
- * metrics. Absent fields stay {@code null} until Janesh's compiler implementation emits them.
+ * Integration contract for intermediate representation (TAC), optimization pass, and code graph
+ * telemetry metrics. Absent fields stay {@code null} until emitted by the compiler backend.
  */
-public record JaneshIrTelemetryContract(
+public record IrTelemetryContract(
         boolean tacSupported,
         boolean graphSupported,
         Long tacNanos,
@@ -20,8 +20,8 @@ public record JaneshIrTelemetryContract(
         Integer graphEdgeCount,
         String formattedTac) {
 
-    public static JaneshIrTelemetryContract unavailable() {
-        return new JaneshIrTelemetryContract(
+    public static IrTelemetryContract unavailable() {
+        return new IrTelemetryContract(
                 false, false, null, null, null, null, null, null, null, null, null, null);
     }
 
@@ -44,11 +44,11 @@ public record JaneshIrTelemetryContract(
     }
 
     /**
-     * Parses optional telemetry fields from compiler {@code --json} output without failing on legacy
+     * Parses optional telemetry fields from compiler {@code --json} output without failing on
      * compiler payloads that do not emit TAC or graph metrics yet.
      */
     @SuppressWarnings("unchecked")
-    public static JaneshIrTelemetryContract fromCompilerJson(String json) {
+    public static IrTelemetryContract fromCompilerJson(String json) {
         if (json == null || json.isBlank() || !json.trim().startsWith("{")) {
             return unavailable();
         }
@@ -83,7 +83,7 @@ public record JaneshIrTelemetryContract(
 
             boolean hasTac = tac != null || tacNs != null || tacBefore != null;
             boolean hasGraphs = graphs != null || depNs != null || cfgNs != null || callNs != null || gNodes != null;
-            return new JaneshIrTelemetryContract(
+            return new IrTelemetryContract(
                     hasTac, hasGraphs, tacNs, depNs, cfgNs, callNs,
                     tacBefore, tacAfter, temps, gNodes, gEdges, tacText);
         } catch (RuntimeException ex) {

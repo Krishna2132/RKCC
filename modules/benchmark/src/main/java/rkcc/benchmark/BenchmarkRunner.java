@@ -65,8 +65,8 @@ public final class BenchmarkRunner {
                     "A/C",
                     "Blocked",
                     "TAC / Graph",
-                    "TAC-dependent tests and graph metrics blocked pending Janesh integration",
-                    "TAC, dependency graph, CFG, and call graph modules are unassigned/pending Janesh integration.",
+                    "TAC-dependent tests and graph metrics blocked pending IR and graph capability support",
+                    "TAC, dependency graph, CFG, and call graph capabilities are not yet integrated in the compiler pipeline.",
                     "Blocked"));
         }
 
@@ -77,7 +77,7 @@ public final class BenchmarkRunner {
                     "B/D",
                     "Blocked",
                     "Acceleration",
-                    "Configs B and D unavailable pending Ankit acceleration module",
+                    "Configs B and D unavailable pending compilation acceleration support",
                     "No compilation caching or incremental acceleration flags exist on upstream/main.",
                     "Blocked"));
         }
@@ -184,7 +184,7 @@ public final class BenchmarkRunner {
                             : (tc.expectsCompileRejection() ? "Expected compile rejection" : compiled.note());
 
                     String evidence = recordedTacBlocker
-                            ? compiled.note() + " TAC/Graph blocked awaiting Janesh integration."
+                            ? compiled.note() + " TAC/Graph blocked awaiting IR and graph capability integration."
                             : compiled.note();
 
                     runs.add(new BenchmarkRunRecord(

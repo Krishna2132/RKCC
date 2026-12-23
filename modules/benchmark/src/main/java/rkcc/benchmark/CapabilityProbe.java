@@ -50,7 +50,7 @@ public final class CapabilityProbe {
         notes.put(BenchmarkConfigId.C, "Available: CompilerPipeline with OptimizationLevel.STANDARD (-O1 AST+peephole).");
 
         available.put(BenchmarkConfigId.D, accelerationSupported);
-        notes.put(BenchmarkConfigId.D, "Unavailable: requires Ankit's acceleration module alongside -O1.");
+        notes.put(BenchmarkConfigId.D, "Unavailable: compilation acceleration is not available alongside -O1.");
 
         return new CapabilityStatus(
                 true,

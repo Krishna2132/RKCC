@@ -88,7 +88,7 @@ class SupportedCasesVerificationTest {
                   }
                 }
                 """;
-        JaneshIrTelemetryContract contract = JaneshIrTelemetryContract.fromCompilerJson(sampleContractPayload);
+        IrTelemetryContract contract = IrTelemetryContract.fromCompilerJson(sampleContractPayload);
         assertTrue(contract.tacSupported());
         assertTrue(contract.graphSupported());
         assertEquals(18, contract.tacBeforeCount());
@@ -98,7 +98,7 @@ class SupportedCasesVerificationTest {
         assertEquals(21, contract.graphEdgeCount());
         assertEquals(900_000L, contract.totalGraphNanos());
 
-        JaneshIrTelemetryContract missing = JaneshIrTelemetryContract.fromCompilerJson("{\"success\": true}");
+        IrTelemetryContract missing = IrTelemetryContract.fromCompilerJson("{\"success\": true}");
         assertFalse(missing.tacSupported());
         assertFalse(missing.graphSupported());
 

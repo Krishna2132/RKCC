@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 import rkcc.compiler.integration.CompilationStage;
 
 /**
- * Invokes an external compiler CLI build (such as Janesh's TAC/Graph branch build) via
+ * Invokes an external compiler CLI build (for example an IR/TAC or graph-enabled branch build) via
  * {@code --input <file> --json [-O0|-O1]} and ingests optional JSON stage telemetry.
  */
 public final class SubprocessCliCompilerAdapter implements CompilerAdapter {
@@ -56,7 +56,7 @@ public final class SubprocessCliCompilerAdapter implements CompilerAdapter {
             String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
             long elapsedNs = System.nanoTime() - startNs;
 
-            JaneshIrTelemetryContract telemetry = JaneshIrTelemetryContract.fromCompilerJson(stdout);
+            IrTelemetryContract telemetry = IrTelemetryContract.fromCompilerJson(stdout);
             ParseSummary parsed = parseBasicJson(stdout, process.exitValue() == 0);
 
             TimingMetrics timing = new TimingMetrics(
