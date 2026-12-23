@@ -11,7 +11,7 @@
 | Module / Check | Command | Executed | Passed | Failed | Errors | Skipped / Blocked | Notes |
 |---|---|---|---|---|---|---|---|
 | `modules/javacompiler` | `mvn -o -f modules/javacompiler/pom.xml clean verify` | `197` | `185` | `0` | `0` | `12` | Native ELF64 tests skipped cleanly (Windows lacks `nasm`/WSL Linux distro). Reverted all duplicate IR commits cleanly. |
-| `modules/benchmark` | `mvn -o -f modules/benchmark/pom.xml clean verify` | `10` | `7` | `0` | `0` | `3` | `3` TAC/Graph-dependent tests in `SupportedCasesVerificationTest` blocked honestly via `Assumptions.assumeTrue(...)` pending Janesh's implementation. |
+| `modules/benchmark` | `mvn -o -f modules/benchmark/pom.xml clean verify` | `10` | `7` | `0` | `0` | `3` | `3` TAC/Graph-dependent tests in `SupportedCasesVerificationTest` blocked honestly via `Assumptions.assumeTrue(...)` pending TAC/IR and graph capability support. |
 
 ---
 
@@ -34,7 +34,7 @@
 | `TC-30` | `A` (`-O0`) | `50001` | `556.2049` | `0.0111` | `607.9406` |
 | `TC-30` | `C` (`-O1`) | `50001` | `924.3975` | `0.0185` | `710.7196` |
 
-- **Empirical Observation (`A vs C`):** `-O1` (`SemanticAstOptimizer` + `PeepholeOptimizer`) currently increases front/middle-end compile time across sequential programs (`-20.9%` on `TC-01` and `-66.2%` on `TC-30`), establishing a real, uninflated baseline for Ankit's caching/acceleration work and Janesh's TAC/optimization passes.
+- **Empirical Observation (`A vs C`):** `-O1` (`SemanticAstOptimizer` + `PeepholeOptimizer`) currently increases front/middle-end compile time across sequential programs (`-20.9%` on `TC-01` and `-66.2%` on `TC-30`), establishing a real, uninflated baseline for future caching/acceleration and TAC optimization passes.
 - **Blocked Columns Left Blank (`null`):** `TAC ms`, `TAC before`, `TAC after`, `Graph ms`, `Graph nodes`, `Graph edges`, `Assemble ms`, `Link ms`, `Native run ms`, `Binary bytes`, and Configs `B` / `D`.
 
 ---
