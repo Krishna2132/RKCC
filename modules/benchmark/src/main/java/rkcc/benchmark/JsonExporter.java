@@ -32,6 +32,94 @@ public final class JsonExporter {
         return sb.toString();
     }
 
+    public String toDashboardJson(
+            List<TestCaseDefinition> catalog,
+            BenchmarkRunner.SuiteOutput suite,
+            List<StatisticalCalculator.RunStatisticsRow> stats) {
+        long supported = catalog.stream().filter(suite.capabilities()::supportsCase).count();
+        long executedIds = suite.runs().stream()
+                .filter(r -> "Timed".equalsIgnoreCase(r.phase()) && !"Unavailable".equalsIgnoreCase(r.outcome()))
+                .map(BenchmarkRunRecord::testId)
+                .distinct()
+                .count();
+        long passedIds = suite.runs().stream()
+                .filter(r -> "Timed".equalsIgnoreCase(r.phase()) && "Pass".equalsIgnoreCase(r.outcome()))
+                .map(BenchmarkRunRecord::testId)
+                .distinct()
+                .count();
+        long failedIds = suite.runs().stream()
+                .filter(r -> "Timed".equalsIgnoreCase(r.phase()) && "Fail".equalsIgnoreCase(r.outcome()))
+                .map(BenchmarkRunRecord::testId)
+                .distinct()
+                .count();
+        long blockedCases = suite.runs().stream()
+                .filter(r -> r.verificationStatus() == VerificationStatus.BLOCKED)
+                .map(BenchmarkRunRecord::testId)
+                .distinct()
+                .count();
+        long unsupported = catalog.size() - supported;
+
+        Double avgCompile = averageOf(stats.stream()
+                .map(s -> s.compileTotalMs().median())
+                .filter(d -> d != null && Double.isFinite(d))
+                .toList());
+        Double avgAsm = averageOf(suite.runs().stream()
+                .map(r -> r.timing().assembleMs())
+                .filter(d -> d != null && Double.isFinite(d))
+                .toList());
+        Double avgLink = averageOf(suite.runs().stream()
+                .map(r -> r.timing().linkMs())
+                .filter(d -> d != null && Double.isFinite(d))
+                .toList());
+        Double avgNativeRun = averageOf(suite.runs().stream()
+                .map(r -> r.timing().nativeRunMs())
+                .filter(d -> d != null && Double.isFinite(d))
+                .toList());
+        List<ComparisonSummary> aVsC = new StatisticalCalculator().computeComparisons(stats).stream()
+                .filter(c -> "A vs C".equals(c.pairLabel()) && c.compilePercentReduction() != null)
+                .toList();
+        Double optDiffPct = averageOf(aVsC.stream().map(ComparisonSummary::compilePercentReduction).toList());
+        long openDefects = suite.issues().stream()
+                .filter(i -> !"Resolved".equalsIgnoreCase(i.status()))
+                .count();
+        long critHighDefects = suite.issues().stream()
+                .filter(i -> "CRITICAL".equalsIgnoreCase(i.severity()) || "HIGH".equalsIgnoreCase(i.severity()))
+                .count();
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\n");
+        appendStr(sb, 1, "commit", suite.environment().gitCommit(), false);
+        appendStr(sb, 1, "branch", suite.environment().gitBranch(), false);
+        appendStr(sb, 1, "environmentId", suite.environment().environmentId(), false);
+        appendField(sb, 1, "totalCatalogCases", Integer.toString(catalog.size()), false);
+        appendField(sb, 1, "supportedCases", Long.toString(supported), false);
+        appendField(sb, 1, "executedCases", Long.toString(executedIds), false);
+        appendField(sb, 1, "passedCases", Long.toString(passedIds), false);
+        appendField(sb, 1, "failedCases", Long.toString(failedIds), false);
+        appendField(sb, 1, "blockedCases", Long.toString(blockedCases), false);
+        appendField(sb, 1, "unsupportedCases", Long.toString(unsupported), false);
+        appendField(sb, 1, "averageCompileDurationMs", dblOrNull(avgCompile), false);
+        appendField(sb, 1, "assemblyDurationMs", dblOrNull(avgAsm), false);
+        appendField(sb, 1, "linkingDurationMs", dblOrNull(avgLink), false);
+        appendField(sb, 1, "nativeRuntimeMs", dblOrNull(avgNativeRun), false);
+        appendField(sb, 1, "optimizationPerformanceDifferencePct", dblOrNull(optDiffPct), false);
+        appendField(sb, 1, "openDefects", Long.toString(openDefects), false);
+        appendField(sb, 1, "criticalAndHighDefects", Long.toString(critHighDefects), true);
+        sb.append("}\n");
+        return sb.toString();
+    }
+
+    private static Double averageOf(List<Double> values) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        double sum = 0.0;
+        for (double v : values) {
+            sum += v;
+        }
+        return sum / values.size();
+    }
+
     public void writeAtomic(Path path, String content) throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         if (parent != null) {
