@@ -142,13 +142,16 @@ public final class InProcessJavaCompilerAdapter implements CompilerAdapter {
             codegenNs = System.nanoTime() - cgStart;
             long compileTotal = System.nanoTime() - compileStart;
 
+            long asmBytes = assembly.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            int asmInsns = countNasmInstructions(assembly);
+
             String note = level.isEnabled()
                     ? "O1 measures SemanticAstOptimizer separately; Codegen includes immediate lowering and PeepholeOptimizer."
                     : "O0 unoptimized baseline.";
             return new CompileExecutionResult(
                     true, null, assembly, null, diagnostics.getDiagnostics(),
-                    new TimingMetrics(lexerNs, parserNs, semanticNs, null, null, optNs, codegenNs, compileTotal, null, null, null),
-                    new StructuralMetrics(program.statementCount(), tokenCount, astCount, null, null, null, null, null, null),
+                    new TimingMetrics(lexerNs, parserNs, semanticNs, null, null, optNs, codegenNs, compileTotal, null, null, null, null),
+                    new StructuralMetrics(program.statementCount(), tokenCount, astCount, null, null, null, null, null, asmBytes, asmInsns, null, null),
                     note);
         } catch (CompilerException ex) {
             long compileTotal = System.nanoTime() - compileStart;
@@ -184,5 +187,32 @@ public final class InProcessJavaCompilerAdapter implements CompilerAdapter {
             count += countAstNodes(cast.operand());
         }
         return count;
+    }
+
+    public static int countNasmInstructions(String assembly) {
+        if (assembly == null || assembly.isBlank()) {
+            return 0;
+        }
+        int insns = 0;
+        for (String line : assembly.split("\\R")) {
+            int comment = line.indexOf(';');
+            String code = (comment >= 0 ? line.substring(0, comment) : line).trim();
+            if (code.isEmpty() || code.endsWith(":")) {
+                continue;
+            }
+            String lower = code.toLowerCase(java.util.Locale.ROOT);
+            if (lower.startsWith("section ") || lower.startsWith("global ")
+                    || lower.startsWith("extern ") || lower.startsWith("bits ")
+                    || lower.startsWith("default ") || lower.contains(" equ ")
+                    || lower.startsWith("resb ") || lower.startsWith("resw ")
+                    || lower.startsWith("resd ") || lower.startsWith("resq ")) {
+                continue;
+            }
+            if (lower.matches("^[a-z0-9_.$]+:\\s+(db|dw|dd|dq|resb|resw|resd|resq)\\b.*")) {
+                continue;
+            }
+            insns++;
+        }
+        return insns;
     }
 }

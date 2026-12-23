@@ -20,5 +20,13 @@ public interface CompilerAdapter {
             String note) {
     }
 
+    default String backendId() {
+        return "javacompiler-x86_64";
+    }
+
+    default boolean supportsOptimizationConfig(BenchmarkConfigId config) {
+        return !config.accelerationEnabled();
+    }
+
     CompileExecutionResult compileTimed(GeneratedProgram program, BenchmarkConfigId config);
 }

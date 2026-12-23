@@ -15,7 +15,35 @@ public record TimingMetrics(
         Long compileTotalNanos,
         Long assembleNanos,
         Long linkNanos,
+        Long nativeBuildTotalNanos,
         Long nativeRunNanos) {
+
+    public TimingMetrics(
+            Long lexerNanos,
+            Long parserAstNanos,
+            Long semanticNanos,
+            Long tacNanos,
+            Long graphNanos,
+            Long optNanos,
+            Long codegenNanos,
+            Long compileTotalNanos,
+            Long assembleNanos,
+            Long linkNanos,
+            Long nativeRunNanos) {
+        this(lexerNanos, parserAstNanos, semanticNanos, tacNanos, graphNanos, optNanos,
+                codegenNanos, compileTotalNanos, assembleNanos, linkNanos, null, nativeRunNanos);
+    }
+
+    public TimingMetrics withNativeTimings(
+            Long assembleNs,
+            Long linkNs,
+            Long buildTotalNs,
+            Long runNs) {
+        return new TimingMetrics(
+                lexerNanos, parserAstNanos, semanticNanos, tacNanos, graphNanos,
+                optNanos, codegenNanos, compileTotalNanos,
+                assembleNs, linkNs, buildTotalNs, runNs);
+    }
 
     public static Double nanosToMs(Long nanos) {
         return nanos == null ? null : nanos / 1_000_000.0d;
@@ -59,6 +87,10 @@ public record TimingMetrics(
 
     public Double linkMs() {
         return nanosToMs(linkNanos);
+    }
+
+    public Double nativeBuildTotalMs() {
+        return nanosToMs(nativeBuildTotalNanos);
     }
 
     public Double nativeRunMs() {
