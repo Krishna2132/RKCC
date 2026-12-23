@@ -106,7 +106,7 @@ public final class BenchmarkRunner {
             // Reference verification outside timed iterations.
             String refCheckSummary = "Not run";
             if (suiteConfig.verifyWithJavaReference() && !tc.expectsCompileRejection()
-                    && tc.expectedResultVar() != null) {
+                    && (tc.expectedResultVar() != null || tc.expectsRuntimeFailure())) {
                 JavaReferenceRunner.ReferenceOutcome ref = referenceRunner.evaluateVariable(
                         program.sourceCode(), tc.expectedResultVar());
                 if (tc.expectsRuntimeFailure()) {
