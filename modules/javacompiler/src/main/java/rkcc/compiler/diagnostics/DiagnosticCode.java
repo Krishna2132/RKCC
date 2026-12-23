@@ -39,15 +39,6 @@ public enum DiagnosticCode {
     SEM_FINAL_REASSIGNMENT("SEM008", CompilerPhase.SEMANTIC_ANALYSIS, "Cannot assign a value to final variable"),
     SEM_CONSTANT_DIVISION_BY_ZERO("SEM009", CompilerPhase.TYPE_CHECKING, "Division by zero in constant expression"),
 
-    // Intermediate representation and TAC validation errors (TAC001 - TAC006)
-    IR_UNDEFINED_TEMP("TAC001", CompilerPhase.IR_GENERATION, "Undefined TAC temporary variable"),
-    IR_INVALID_OPERAND("TAC002", CompilerPhase.IR_GENERATION, "Invalid TAC operand"),
-    IR_TYPE_MISMATCH("TAC003", CompilerPhase.IR_GENERATION, "Inconsistent TAC operand or destination type"),
-    IR_INVALID_DESTINATION("TAC004", CompilerPhase.IR_GENERATION, "Invalid TAC instruction destination"),
-    IR_UNDECLARED_SYMBOL("TAC005", CompilerPhase.IR_GENERATION, "Unknown symbol referenced in TAC"),
-    IR_INVALID_CONTROL_FLOW("TAC006", CompilerPhase.IR_GENERATION, "Duplicate label or invalid branch target"),
-    IR_UNSUPPORTED_CONSTRUCT("TAC007", CompilerPhase.IR_GENERATION, "Unsupported IR instruction or construct"),
-
     // Code generation and internal errors (GEN001 - GEN003, INT001)
     GEN_UNSUPPORTED_OPERATION("GEN001", CompilerPhase.CODE_GENERATION, "Unsupported operation"),
     GEN_INVALID_ASSEMBLY_OPERAND("GEN002", CompilerPhase.CODE_GENERATION, "Invalid assembly operand"),
