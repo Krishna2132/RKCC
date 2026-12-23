@@ -35,7 +35,7 @@ public final class EnvironmentDetector {
 
         ToolchainAvailability nativeTools = new NativeToolchainDetector().detect();
         String nasmVer = nativeTools.nasmVersion().orElse(null);
-        String ldVer = nativeTools.ldVersion().orElse(null);
+        String ldVer = nativeTools.linkerVersion().orElse(null);
         String gccVer = nativeTools.gccVersion().orElse(null);
         String wslStatus = nativeTools.available()
                 ? nativeTools.mode().name()
