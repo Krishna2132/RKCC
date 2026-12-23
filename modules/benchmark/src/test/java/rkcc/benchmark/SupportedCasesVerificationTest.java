@@ -66,7 +66,7 @@ class SupportedCasesVerificationTest {
     }
 
     @Test
-    void parsesJaneshTelemetryContractAndExportsScalabilityCsv() {
+    void parsesIrTelemetryContractAndExportsScalabilityCsv() {
         String sampleContractPayload = """
                 {
                   "success": true,
@@ -111,23 +111,23 @@ class SupportedCasesVerificationTest {
     }
 
     @Test
-    void tacGenerationAndValidationBenchmarkBlockedUntilJaneshReady() {
+    void tacGenerationAndValidationBenchmarkBlockedUntilSupported() {
         CapabilityStatus cap = new CapabilityProbe().probe();
         Assumptions.assumeTrue(cap.tacSupported(),
-                "BLOCKED: TAC generation and validation benchmark awaits Janesh TAC/IR module.");
+                "BLOCKED: TAC generation and validation benchmark requires TAC/IR capability.");
     }
 
     @Test
-    void tacOptimizationBeforeAfterComparisonBlockedUntilJaneshReady() {
+    void tacOptimizationBeforeAfterComparisonBlockedUntilSupported() {
         CapabilityStatus cap = new CapabilityProbe().probe();
         Assumptions.assumeTrue(cap.tacSupported(),
-                "BLOCKED: TAC instruction before/after reduction benchmark awaits Janesh TAC optimizer.");
+                "BLOCKED: TAC instruction before/after reduction benchmark requires TAC optimizer capability.");
     }
 
     @Test
-    void dependencyCfgCallGraphMetricsBlockedUntilJaneshReady() {
+    void dependencyCfgCallGraphMetricsBlockedUntilSupported() {
         CapabilityStatus cap = new CapabilityProbe().probe();
         Assumptions.assumeTrue(cap.graphSupported(),
-                "BLOCKED: Dependency graph, CFG, and call graph metrics await Janesh graph modules.");
+                "BLOCKED: Dependency graph, CFG, and call graph metrics require graph capability.");
     }
 }
