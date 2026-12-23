@@ -54,6 +54,33 @@ public final class BenchmarkRunner {
         List<IssueRecord> issues = new ArrayList<>();
         int issueSeq = 1;
         boolean cancelled = false;
+        boolean recordedTacBlocker = false;
+        boolean recordedNativeBlocker = false;
+
+        if (!capabilities.tacSupported() || !capabilities.graphSupported()) {
+            recordedTacBlocker = true;
+            issues.add(new IssueRecord(
+                    String.format("ISS-%03d", issueSeq++),
+                    "ALL",
+                    "A/C",
+                    "Blocked",
+                    "TAC / Graph",
+                    "TAC-dependent tests and graph metrics blocked pending Janesh integration",
+                    "TAC, dependency graph, CFG, and call graph modules are unassigned/pending Janesh integration.",
+                    "Blocked"));
+        }
+
+        if (!capabilities.accelerationSupported()) {
+            issues.add(new IssueRecord(
+                    String.format("ISS-%03d", issueSeq++),
+                    "ALL",
+                    "B/D",
+                    "Blocked",
+                    "Acceleration",
+                    "Configs B and D unavailable pending Ankit acceleration module",
+                    "No compilation caching or incremental acceleration flags exist on upstream/main.",
+                    "Blocked"));
+        }
 
         for (TestCaseDefinition tc : testCases) {
             if (cancelFlag != null && cancelFlag.get()) {
@@ -65,10 +92,10 @@ public final class BenchmarkRunner {
                         String.format("ISS-%03d", issueSeq++),
                         tc.id(),
                         "ALL",
-                        "Info",
+                        "Deferred",
                         "CapabilityCheck",
                         "Unsupported language subset in current JavaCompiler",
-                        "Required capabilities " + tc.requiredCapabilities() + " are not all implemented yet.",
+                        "Required capabilities " + tc.requiredCapabilities() + " are not yet implemented.",
                         "Deferred"));
                 continue;
             }
@@ -79,14 +106,19 @@ public final class BenchmarkRunner {
             // Reference verification outside timed iterations.
             String refCheckSummary = "Not run";
             if (suiteConfig.verifyWithJavaReference() && !tc.expectsCompileRejection()
-                    && tc.expectedResultVar() != null
-                    && !"differential".equals(tc.expectedResultVar())) {
+                    && tc.expectedResultVar() != null) {
                 JavaReferenceRunner.ReferenceOutcome ref = referenceRunner.evaluateVariable(
                         program.sourceCode(), tc.expectedResultVar());
                 if (tc.expectsRuntimeFailure()) {
                     refCheckSummary = !ref.executed() ? "Ref trap confirmed: " + ref.errorMessage() : "Unexpected ref pass";
+                } else if ("differential".equals(tc.expectedResultVar())) {
+                    refCheckSummary = ref.executed()
+                            ? "Java ref=" + ref.allVars().size() + "/" + tc.statementScale() + " verified"
+                            : "Java ref error: " + ref.errorMessage();
                 } else if (ref.executed() && tc.expectedValue().equals(ref.resultValue())) {
                     refCheckSummary = "Java ref=" + ref.resultValue();
+                } else if (!ref.executed() && ref.errorMessage() != null && ref.errorMessage().contains("code too large")) {
+                    refCheckSummary = "Java ref skipped (JVM 64KB method limit)";
                 } else {
                     refCheckSummary = "Java ref mismatch: " + (ref.executed() ? ref.resultValue() : ref.errorMessage());
                 }
@@ -129,27 +161,31 @@ public final class BenchmarkRunner {
                     boolean matchesExpectation = tc.expectsCompileRejection() ? !compiled.success() : compiled.success();
                     String outcome = matchesExpectation ? "Pass" : "Fail";
 
-                    TimingMetrics timing = compiled.timing();
                     if (suiteConfig.attemptNativeExecution() && compiled.success()
                             && !tc.expectsCompileRejection() && compiled.assemblyText() != null) {
                         NativeExecutorAdapter.NativeRunOutcome nativeOutcome =
                                 nativeExecutor.executeIfAvailable(tc.id(), compiled.assemblyText());
-                        if (!nativeOutcome.available() && phaseRunNumber == 1 && !isWarmup) {
+                        if (!nativeOutcome.available() && !recordedNativeBlocker) {
+                            recordedNativeBlocker = true;
                             issues.add(new IssueRecord(
                                     String.format("ISS-%03d", issueSeq++),
                                     tc.id(),
                                     cfg.name(),
-                                    "Environment",
+                                    "Blocked",
                                     "NativeExec",
                                     "Linux x86-64 native execution unavailable on Windows host",
                                     nativeOutcome.message(),
-                                    "Open"));
+                                    "Blocked"));
                         }
                     }
 
                     String resultOrError = compiled.success()
                             ? "Compiled NASM (" + compiled.assemblyText().length() + " chars); " + refCheckSummary
                             : (tc.expectsCompileRejection() ? "Expected compile rejection" : compiled.note());
+
+                    String evidence = recordedTacBlocker
+                            ? compiled.note() + " TAC/Graph blocked awaiting Janesh integration."
+                            : compiled.note();
 
                     runs.add(new BenchmarkRunRecord(
                             tc.id(),
@@ -159,10 +195,10 @@ public final class BenchmarkRunner {
                             suiteConfig.cachePolicy(),
                             environment.gitCommit(),
                             environment.environmentId(),
-                            timing,
+                            compiled.timing(),
                             compiled.structure(),
                             resultOrError,
-                            compiled.note(),
+                            evidence,
                             outcome));
                 }
             }

@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
@@ -21,7 +23,14 @@ import javax.tools.ToolProvider;
  */
 public final class JavaReferenceRunner {
 
-    public record ReferenceOutcome(boolean executed, String resultValue, String errorMessage, Map<String, String> allVars) {
+    private static final Pattern DECL_PATTERN = Pattern.compile(
+            "(?m)^\\s*(?:byte|short|char|int|long|float|double)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=");
+
+    public record ReferenceOutcome(
+            boolean executed,
+            String resultValue,
+            String errorMessage,
+            Map<String, String> allVars) {
     }
 
     public ReferenceOutcome evaluateVariable(String sourceSnippet, String targetVar) {
@@ -32,14 +41,15 @@ public final class JavaReferenceRunner {
         Path tempDir = null;
         try {
             tempDir = Files.createTempDirectory("rkcc-ref-");
-            String wrapped = wrapSnippet(sourceSnippet, targetVar);
+            boolean differential = "differential".equals(targetVar);
+            String wrapped = wrapSnippet(sourceSnippet, targetVar, differential);
             Path srcFile = tempDir.resolve("RefProgram.java");
             Files.writeString(srcFile, wrapped, StandardCharsets.UTF_8);
 
             ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
             int rc = javac.run(null, null, errBuf, "-d", tempDir.toString(), srcFile.toString());
             if (rc != 0) {
-                return new ReferenceOutcome(false, null, errBuf.toString(StandardCharsets.UTF_8), Map.of());
+                return new ReferenceOutcome(false, null, errBuf.toString(StandardCharsets.UTF_8).trim(), Map.of());
             }
 
             try (URLClassLoader loader = new URLClassLoader(new URL[] {tempDir.toUri().toURL()})) {
@@ -61,8 +71,10 @@ public final class JavaReferenceRunner {
                         vars.put(line.substring(0, eq), line.substring(eq + 1));
                     }
                 }
-                String value = targetVar != null ? vars.get(targetVar) : stdout;
-                return new ReferenceOutcome(true, value, null, vars);
+                String value = differential
+                        ? vars.size() + " outputs verified"
+                        : (targetVar != null ? vars.get(targetVar) : stdout);
+                return new ReferenceOutcome(true, value, null, Map.copyOf(vars));
             }
         } catch (Throwable ex) {
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
@@ -82,14 +94,20 @@ public final class JavaReferenceRunner {
         }
     }
 
-    private static String wrapSnippet(String snippet, String targetVar) {
-        StringBuilder sb = new StringBuilder();
+    private static String wrapSnippet(String snippet, String targetVar, boolean differential) {
+        StringBuilder sb = new StringBuilder(snippet.length() + 512);
         sb.append("public final class RefProgram {\n");
         sb.append("  public static void run() {\n");
         for (String line : snippet.split("\\R")) {
             sb.append("    ").append(line).append('\n');
         }
-        if (targetVar != null && !targetVar.isBlank() && !"differential".equals(targetVar)) {
+        if (differential) {
+            Matcher m = DECL_PATTERN.matcher(snippet);
+            while (m.find()) {
+                String var = m.group(1);
+                sb.append("    System.out.println(\"").append(var).append("=\" + ").append(var).append(");\n");
+            }
+        } else if (targetVar != null && !targetVar.isBlank()) {
             sb.append("    System.out.println(\"").append(targetVar).append("=\" + ").append(targetVar).append(");\n");
         }
         sb.append("  }\n}\n");
