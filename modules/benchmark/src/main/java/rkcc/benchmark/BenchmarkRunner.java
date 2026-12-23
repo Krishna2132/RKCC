@@ -7,7 +7,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Executes warm-up and timed compiler benchmark runs, captures structural/timing records, checks
- * Java reference parity when requested, and records missing capabilities or toolchain blockers cleanly.
+ * Java reference parity when requested, invokes configured {@link NativeExecutionProvider},
+ * and records missing capabilities or toolchain blockers cleanly.
  */
 public final class BenchmarkRunner {
 
@@ -22,25 +23,33 @@ public final class BenchmarkRunner {
     private final CompilerAdapter compilerAdapter;
     private final SourceProgramGenerator sourceGenerator;
     private final JavaReferenceRunner referenceRunner;
-    private final NativeExecutorAdapter nativeExecutor;
+    private final NativeExecutionProvider nativeProvider;
 
     public BenchmarkRunner() {
         this(
                 new InProcessJavaCompilerAdapter(),
                 new SourceProgramGenerator(),
                 new JavaReferenceRunner(),
-                new NativeExecutorAdapter());
+                new JavaCompilerNativeExecutionProvider());
     }
 
     public BenchmarkRunner(
             CompilerAdapter compilerAdapter,
             SourceProgramGenerator sourceGenerator,
             JavaReferenceRunner referenceRunner,
-            NativeExecutorAdapter nativeExecutor) {
+            NativeExecutorAdapter ignoredLegacy) {
+        this(compilerAdapter, sourceGenerator, referenceRunner, new JavaCompilerNativeExecutionProvider());
+    }
+
+    public BenchmarkRunner(
+            CompilerAdapter compilerAdapter,
+            SourceProgramGenerator sourceGenerator,
+            JavaReferenceRunner referenceRunner,
+            NativeExecutionProvider nativeProvider) {
         this.compilerAdapter = Objects.requireNonNull(compilerAdapter);
         this.sourceGenerator = Objects.requireNonNull(sourceGenerator);
         this.referenceRunner = Objects.requireNonNull(referenceRunner);
-        this.nativeExecutor = Objects.requireNonNull(nativeExecutor);
+        this.nativeProvider = Objects.requireNonNull(nativeProvider);
     }
 
     public SuiteOutput run(
@@ -82,6 +91,19 @@ public final class BenchmarkRunner {
                     "Blocked"));
         }
 
+        if (suiteConfig.attemptNativeExecution() && !nativeProvider.isToolchainAvailable()) {
+            recordedNativeBlocker = true;
+            issues.add(new IssueRecord(
+                    String.format("ISS-%03d", issueSeq++),
+                    "ALL",
+                    "ALL",
+                    "Blocked",
+                    "NativeExec (" + nativeProvider.id() + ")",
+                    "Linux x86-64 ELF64 native execution unavailable on host",
+                    nativeProvider.toolchainSummary(),
+                    "Blocked"));
+        }
+
         for (TestCaseDefinition tc : testCases) {
             if (cancelFlag != null && cancelFlag.get()) {
                 cancelled = true;
@@ -105,17 +127,23 @@ public final class BenchmarkRunner {
 
             // Reference verification outside timed iterations.
             String refCheckSummary = "Not run";
+            boolean refVerified = false;
             if (suiteConfig.verifyWithJavaReference() && !tc.expectsCompileRejection()
                     && (tc.expectedResultVar() != null || tc.expectsRuntimeFailure())) {
                 JavaReferenceRunner.ReferenceOutcome ref = referenceRunner.evaluateVariable(
                         program.sourceCode(), tc.expectedResultVar());
                 if (tc.expectsRuntimeFailure()) {
-                    refCheckSummary = !ref.executed() ? "Ref trap confirmed: " + ref.errorMessage() : "Unexpected ref pass";
+                    refVerified = !ref.executed();
+                    refCheckSummary = refVerified
+                            ? "Ref trap confirmed: " + ref.errorMessage()
+                            : "Unexpected ref pass";
                 } else if ("differential".equals(tc.expectedResultVar())) {
+                    refVerified = ref.executed() && ref.allVars().size() == tc.statementScale();
                     refCheckSummary = ref.executed()
                             ? "Java ref=" + ref.allVars().size() + "/" + tc.statementScale() + " verified"
                             : "Java ref error: " + ref.errorMessage();
                 } else if (ref.executed() && tc.expectedValue().equals(ref.resultValue())) {
+                    refVerified = true;
                     refCheckSummary = "Java ref=" + ref.resultValue();
                 } else if (!ref.executed() && ref.errorMessage() != null && ref.errorMessage().contains("code too large")) {
                     refCheckSummary = "Java ref skipped (JVM 64KB method limit)";
@@ -129,7 +157,9 @@ public final class BenchmarkRunner {
                     cancelled = true;
                     break;
                 }
-                if (!capabilities.isConfigAvailable(cfg)) {
+                if (!capabilities.isConfigAvailable(cfg) || !compilerAdapter.supportsOptimizationConfig(cfg)) {
+                    String unavailReason = capabilities.configNotes().getOrDefault(
+                            cfg, "Config " + cfg + " unsupported by " + compilerAdapter.backendId());
                     runs.add(new BenchmarkRunRecord(
                             tc.id(),
                             cfg,
@@ -138,9 +168,12 @@ public final class BenchmarkRunner {
                             suiteConfig.cachePolicy(),
                             environment.gitCommit(),
                             environment.environmentId(),
-                            new TimingMetrics(null, null, null, null, null, null, null, null, null, null, null),
-                            new StructuralMetrics(program.statementCount(), null, null, null, null, null, null, null, null),
-                            capabilities.configNotes().get(cfg),
+                            compilerAdapter.backendId(),
+                            VerificationStatus.BLOCKED,
+                            null,
+                            new TimingMetrics(null, null, null, null, null, null, null, null, null, null, null, null),
+                            new StructuralMetrics(program.statementCount(), null, null, null, null, null, null, null, null, null, null, null),
+                            unavailReason,
                             refCheckSummary,
                             "Unavailable"));
                     continue;
@@ -161,22 +194,49 @@ public final class BenchmarkRunner {
                     boolean matchesExpectation = tc.expectsCompileRejection() ? !compiled.success() : compiled.success();
                     String outcome = matchesExpectation ? "Pass" : "Fail";
 
-                    if (suiteConfig.attemptNativeExecution() && compiled.success()
-                            && !tc.expectsCompileRejection() && compiled.assemblyText() != null) {
-                        NativeExecutorAdapter.NativeRunOutcome nativeOutcome =
-                                nativeExecutor.executeIfAvailable(tc.id(), compiled.assemblyText());
-                        if (!nativeOutcome.available() && !recordedNativeBlocker) {
-                            recordedNativeBlocker = true;
-                            issues.add(new IssueRecord(
-                                    String.format("ISS-%03d", issueSeq++),
-                                    tc.id(),
-                                    cfg.name(),
-                                    "Blocked",
-                                    "NativeExec",
-                                    "Linux x86-64 native execution unavailable on Windows host",
-                                    nativeOutcome.message(),
-                                    "Blocked"));
+                    TimingMetrics timing = compiled.timing();
+                    StructuralMetrics structure = compiled.structure();
+                    Integer exitCode = null;
+                    VerificationStatus status;
+
+                    if (tc.expectsCompileRejection()) {
+                        status = !compiled.success() ? VerificationStatus.COMPILE_REJECTED : VerificationStatus.UNSUPPORTED;
+                    } else if (!compiled.success()) {
+                        status = VerificationStatus.BLOCKED;
+                    } else if (suiteConfig.attemptNativeExecution() && compiled.assemblyText() != null) {
+                        NativeExecutionProvider.NativeExecutionReport nativeReport = nativeProvider.execute(
+                                tc.id(), compiled.assemblyText(), tc.expectedValue(), tc.expectsRuntimeFailure());
+                        exitCode = nativeReport.exitCode();
+                        if (nativeReport.toolchainAvailable()) {
+                            timing = timing.withNativeTimings(
+                                    nativeReport.assembleNanos(),
+                                    nativeReport.linkNanos(),
+                                    nativeReport.nativeBuildTotalNanos(),
+                                    nativeReport.nativeRunNanos());
+                            structure = structure.withNativeArtifactSizes(
+                                    nativeReport.objectBytes(), nativeReport.binaryBytes());
+                            status = nativeReport.verificationStatus();
+                        } else {
+                            if (!recordedNativeBlocker) {
+                                recordedNativeBlocker = true;
+                                issues.add(new IssueRecord(
+                                        String.format("ISS-%03d", issueSeq++),
+                                        tc.id(),
+                                        cfg.name(),
+                                        "Blocked",
+                                        "NativeExec (" + nativeProvider.id() + ")",
+                                        "Linux x86-64 native execution unavailable on Windows host",
+                                        nativeReport.summary(),
+                                        "Blocked"));
+                            }
+                            status = refVerified
+                                    ? VerificationStatus.ASSEMBLY_GENERATED
+                                    : VerificationStatus.ASSEMBLY_GENERATED;
                         }
+                    } else {
+                        status = compiled.assemblyText() != null
+                                ? VerificationStatus.ASSEMBLY_GENERATED
+                                : (refVerified ? VerificationStatus.REFERENCE_ONLY_VALIDATED : VerificationStatus.UNSUPPORTED);
                     }
 
                     String resultOrError = compiled.success()
@@ -195,8 +255,11 @@ public final class BenchmarkRunner {
                             suiteConfig.cachePolicy(),
                             environment.gitCommit(),
                             environment.environmentId(),
-                            compiled.timing(),
-                            compiled.structure(),
+                            compilerAdapter.backendId(),
+                            status,
+                            exitCode,
+                            timing,
+                            structure,
                             resultOrError,
                             evidence,
                             outcome));
