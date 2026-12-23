@@ -1,0 +1,19 @@
+{
+  "commit": "0494769",
+  "branch": "krishna/compiler-benchmarking",
+  "environmentId": "windows-11-amd64-jdk21.0.10",
+  "totalCatalogCases": 40,
+  "supportedCases": 27,
+  "executedCases": 27,
+  "passedCases": 27,
+  "failedCases": 0,
+  "blockedCases": 27,
+  "unsupportedCases": 13,
+  "averageCompileDurationMs": 31.9843,
+  "assemblyDurationMs": null,
+  "linkingDurationMs": null,
+  "nativeRuntimeMs": null,
+  "optimizationPerformanceDifferencePct": -63.8563,
+  "openDefects": 3,
+  "criticalAndHighDefects": 0
+}

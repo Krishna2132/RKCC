@@ -1,0 +1,109 @@
+Pair,Test ID,Base Config,Target Config,Compile Median Base ms,Compile Median Target ms,Compile Speedup Ratio,Compile % Reduction,TAC Median Base ms,TAC Median Target ms,Status
+A vs B,TC-01,A,B,0.5952,,,,,,Pending / Unavailable config
+C vs D,TC-01,C,D,0.6017,,,,,,Pending / Unavailable config
+A vs C,TC-01,A,C,0.5952,0.6017,0.9892,-1.0922,,,Measured
+B vs D,TC-01,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-02,A,B,0.3672,,,,,,Pending / Unavailable config
+C vs D,TC-02,C,D,0.4479,,,,,,Pending / Unavailable config
+A vs C,TC-02,A,C,0.3672,0.4479,0.8197,-21.9907,,,Measured
+B vs D,TC-02,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-03,A,B,0.5098,,,,,,Pending / Unavailable config
+C vs D,TC-03,C,D,0.5721,,,,,,Pending / Unavailable config
+A vs C,TC-03,A,C,0.5098,0.5721,0.8911,-12.2205,,,Measured
+B vs D,TC-03,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-04,A,B,0.2374,,,,,,Pending / Unavailable config
+C vs D,TC-04,C,D,0.4567,,,,,,Pending / Unavailable config
+A vs C,TC-04,A,C,0.2374,0.4567,0.5198,-92.3757,,,Measured
+B vs D,TC-04,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-05,A,B,0.1712,,,,,,Pending / Unavailable config
+C vs D,TC-05,C,D,0.2409,,,,,,Pending / Unavailable config
+A vs C,TC-05,A,C,0.1712,0.2409,0.7106,-40.7245,,,Measured
+B vs D,TC-05,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-06,A,B,0.2023,,,,,,Pending / Unavailable config
+C vs D,TC-06,C,D,0.2716,,,,,,Pending / Unavailable config
+A vs C,TC-06,A,C,0.2023,0.2716,0.7448,-34.2561,,,Measured
+B vs D,TC-06,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-07,A,B,0.2330,,,,,,Pending / Unavailable config
+C vs D,TC-07,C,D,0.3339,,,,,,Pending / Unavailable config
+A vs C,TC-07,A,C,0.2330,0.3339,0.6978,-43.3047,,,Measured
+B vs D,TC-07,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-08,A,B,0.1101,,,,,,Pending / Unavailable config
+C vs D,TC-08,C,D,0.2428,,,,,,Pending / Unavailable config
+A vs C,TC-08,A,C,0.1101,0.2428,0.4536,-120.4814,,,Measured
+B vs D,TC-08,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-09,A,B,0.1115,,,,,,Pending / Unavailable config
+C vs D,TC-09,C,D,0.1997,,,,,,Pending / Unavailable config
+A vs C,TC-09,A,C,0.1115,0.1997,0.5581,-79.1835,,,Measured
+B vs D,TC-09,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-10,A,B,0.1311,,,,,,Pending / Unavailable config
+C vs D,TC-10,C,D,0.2504,,,,,,Pending / Unavailable config
+A vs C,TC-10,A,C,0.1311,0.2504,0.5234,-91.0721,,,Measured
+B vs D,TC-10,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-11,A,B,0.2199,,,,,,Pending / Unavailable config
+C vs D,TC-11,C,D,0.2809,,,,,,Pending / Unavailable config
+A vs C,TC-11,A,C,0.2199,0.2809,0.7830,-27.7171,,,Measured
+B vs D,TC-11,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-12,A,B,0.1704,,,,,,Pending / Unavailable config
+C vs D,TC-12,C,D,0.5506,,,,,,Pending / Unavailable config
+A vs C,TC-12,A,C,0.1704,0.5506,0.3095,-223.0927,,,Measured
+B vs D,TC-12,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-13,A,B,0.0435,,,,,,Pending / Unavailable config
+C vs D,TC-13,C,D,0.0313,,,,,,Pending / Unavailable config
+A vs C,TC-13,A,C,0.0435,0.0313,1.3882,27.9632,,,Measured
+B vs D,TC-13,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-14,A,B,0.0249,,,,,,Pending / Unavailable config
+C vs D,TC-14,C,D,0.0308,,,,,,Pending / Unavailable config
+A vs C,TC-14,A,C,0.0249,0.0308,0.8068,-23.9437,,,Measured
+B vs D,TC-14,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-15,A,B,1.1074,,,,,,Pending / Unavailable config
+C vs D,TC-15,C,D,1.2727,,,,,,Pending / Unavailable config
+A vs C,TC-15,A,C,1.1074,1.2727,0.8701,-14.9320,,,Measured
+B vs D,TC-15,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-16,A,B,7.6340,,,,,,Pending / Unavailable config
+C vs D,TC-16,C,D,6.9247,,,,,,Pending / Unavailable config
+A vs C,TC-16,A,C,7.6340,6.9247,1.1024,9.2913,,,Measured
+B vs D,TC-16,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-17,A,B,21.1651,,,,,,Pending / Unavailable config
+C vs D,TC-17,C,D,42.3942,,,,,,Pending / Unavailable config
+A vs C,TC-17,A,C,21.1651,42.3942,0.4992,-100.3024,,,Measured
+B vs D,TC-17,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-23,A,B,0.0985,,,,,,Pending / Unavailable config
+C vs D,TC-23,C,D,0.2543,,,,,,Pending / Unavailable config
+A vs C,TC-23,A,C,0.0985,0.2543,0.3873,-158.2234,,,Measured
+B vs D,TC-23,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-24,A,B,0.1239,,,,,,Pending / Unavailable config
+C vs D,TC-24,C,D,0.1647,,,,,,Pending / Unavailable config
+A vs C,TC-24,A,C,0.1239,0.1647,0.7520,-32.9834,,,Measured
+B vs D,TC-24,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-25,A,B,0.1990,,,,,,Pending / Unavailable config
+C vs D,TC-25,C,D,0.2234,,,,,,Pending / Unavailable config
+A vs C,TC-25,A,C,0.1990,0.2234,0.8908,-12.2613,,,Measured
+B vs D,TC-25,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-26,A,B,0.0666,,,,,,Pending / Unavailable config
+C vs D,TC-26,C,D,0.0934,,,,,,Pending / Unavailable config
+A vs C,TC-26,A,C,0.0666,0.0934,0.7129,-40.2705,,,Measured
+B vs D,TC-26,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-27,A,B,0.9689,,,,,,Pending / Unavailable config
+C vs D,TC-27,C,D,1.0381,,,,,,Pending / Unavailable config
+A vs C,TC-27,A,C,0.9689,1.0381,0.9333,-7.1421,,,Measured
+B vs D,TC-27,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-28,A,B,5.2585,,,,,,Pending / Unavailable config
+C vs D,TC-28,C,D,8.2830,,,,,,Pending / Unavailable config
+A vs C,TC-28,A,C,5.2585,8.2830,0.6349,-57.5155,,,Measured
+B vs D,TC-28,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-29,A,B,60.7410,,,,,,Pending / Unavailable config
+C vs D,TC-29,C,D,170.4941,,,,,,Pending / Unavailable config
+A vs C,TC-29,A,C,60.7410,170.4941,0.3563,-180.6905,,,Measured
+B vs D,TC-29,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-30,A,B,492.3087,,,,,,Pending / Unavailable config
+C vs D,TC-30,C,D,893.0870,,,,,,Pending / Unavailable config
+A vs C,TC-30,A,C,492.3087,893.0870,0.5512,-81.4079,,,Measured
+B vs D,TC-30,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-31,A,B,0.1796,,,,,,Pending / Unavailable config
+C vs D,TC-31,C,D,0.3047,,,,,,Pending / Unavailable config
+A vs C,TC-31,A,C,0.1796,0.3047,0.5895,-69.6269,,,Measured
+B vs D,TC-31,B,D,,,,,,,Pending / Unavailable config
+A vs B,TC-40,A,B,1.2995,,,,,,Pending / Unavailable config
+C vs D,TC-40,C,D,3.8277,,,,,,Pending / Unavailable config
+A vs C,TC-40,A,C,1.2995,3.8277,0.3395,-194.5631,,,Measured
+B vs D,TC-40,B,D,,,,,,,Pending / Unavailable config
