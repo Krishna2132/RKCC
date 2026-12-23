@@ -154,6 +154,40 @@ public final class StatisticalCalculator {
         return List.copyOf(out);
     }
 
+    public record ScalabilityRow(
+            String testId,
+            BenchmarkConfigId config,
+            int statementCount,
+            Double compileMedianMs,
+            Double compileMsPerStatement,
+            Double relativeScaleVs100) {
+    }
+
+    public List<ScalabilityRow> computeScalability(List<RunStatisticsRow> statsRows) {
+        List<String> scaleIds = List.of("TC-27", "TC-28", "TC-29", "TC-30");
+        Map<BenchmarkConfigId, Double> baselineByCfg = new LinkedHashMap<>();
+        for (RunStatisticsRow r : statsRows) {
+            if ("TC-27".equals(r.testId()) && r.compileTotalMs().median() != null) {
+                baselineByCfg.put(r.config(), r.compileTotalMs().median());
+            }
+        }
+        List<ScalabilityRow> out = new ArrayList<>();
+        for (RunStatisticsRow r : statsRows) {
+            if (scaleIds.contains(r.testId()) && r.statementCount() != null && r.compileTotalMs().median() != null) {
+                Double base = baselineByCfg.get(r.config());
+                Double rel = (base != null && base > 0.0) ? r.compileTotalMs().median() / base : null;
+                out.add(new ScalabilityRow(
+                        r.testId(),
+                        r.config(),
+                        r.statementCount(),
+                        r.compileTotalMs().median(),
+                        r.compileMsPerStatement(),
+                        rel));
+            }
+        }
+        return List.copyOf(out);
+    }
+
     public List<ComparisonSummary> computeComparisons(List<RunStatisticsRow> statsRows) {
         Map<String, RunStatisticsRow> byKey = new LinkedHashMap<>();
         List<String> testIds = new ArrayList<>();

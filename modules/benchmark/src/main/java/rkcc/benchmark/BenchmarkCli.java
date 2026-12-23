@@ -11,7 +11,7 @@ import java.util.stream.Collectors;
 
 /**
  * Command-line entry point for RKCC compiler capability probing, smoke verification, and
- * workbook-aligned CSV/JSON benchmark exports.
+ * workbook-aligned CSV/JSON benchmark exports (supporting both in-process and external compiler CLIs).
  */
 public final class BenchmarkCli {
 
@@ -29,6 +29,7 @@ public final class BenchmarkCli {
         int runs = 20;
         Path exportDir = null;
         Path repoRoot = Path.of(".").toAbsolutePath().normalize();
+        String externalCli = null;
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -40,6 +41,7 @@ public final class BenchmarkCli {
                 case "--runs" -> runs = Integer.parseInt(requireVal(args, ++i, "--runs"));
                 case "--export-dir" -> exportDir = Path.of(requireVal(args, ++i, "--export-dir"));
                 case "--repo" -> repoRoot = Path.of(requireVal(args, ++i, "--repo"));
+                case "--external-cli" -> externalCli = requireVal(args, ++i, "--external-cli");
                 default -> {
                     err.println("Unknown option: " + args[i]);
                     return 2;
@@ -49,7 +51,7 @@ public final class BenchmarkCli {
 
         if (help || (!audit && !smoke && selectIds == null)) {
             out.println("Usage: rkcc-benchmark [--audit] [--smoke] [--run TC-01,TC-02|SUPPORTED|ALL]");
-            out.println("       [--warmups N] [--runs N] [--export-dir <dir>] [--repo <path>]");
+            out.println("       [--warmups N] [--runs N] [--export-dir <dir>] [--repo <path>] [--external-cli <cmd>]");
             return 0;
         }
 
@@ -100,11 +102,18 @@ public final class BenchmarkCli {
                     List.of(BenchmarkConfigId.A, BenchmarkConfigId.B, BenchmarkConfigId.C, BenchmarkConfigId.D));
         }
 
-        BenchmarkRunner.SuiteOutput result = new BenchmarkRunner().run(
+        CompilerAdapter adapter = (externalCli != null && !externalCli.isBlank())
+                ? new SubprocessCliCompilerAdapter(Arrays.asList(externalCli.trim().split("\\s+")), 60L)
+                : new InProcessJavaCompilerAdapter();
+        BenchmarkRunner runner = new BenchmarkRunner(
+                adapter, new SourceProgramGenerator(), new JavaReferenceRunner(), new NativeExecutorAdapter());
+        BenchmarkRunner.SuiteOutput result = runner.run(
                 selected, suiteConfig, env, cap, new AtomicBoolean(false));
+
         StatisticalCalculator calc = new StatisticalCalculator();
         List<StatisticalCalculator.RunStatisticsRow> stats = calc.summarizeRuns(result.runs());
         List<ComparisonSummary> comparisons = calc.computeComparisons(stats);
+        List<StatisticalCalculator.ScalabilityRow> scalability = calc.computeScalability(stats);
 
         out.println("Executed runs: " + result.runs().size() + " | Stat groups: " + stats.size()
                 + " | Issues: " + result.issues().size());
@@ -112,7 +121,7 @@ public final class BenchmarkCli {
             out.printf("  %s [%s] medianCompile=%.4f ms, p95=%.4f ms, tacMedian=%s%n",
                     row.testId(), row.config(),
                     row.compileTotalMs().median(), row.compileTotalMs().p95(),
-                    row.tacMs().median() == null ? "null" : String.format("%.4f ms", row.tacMs().median()));
+                    row.tacMs().median() == null ? "Blocked/null" : String.format("%.4f ms", row.tacMs().median()));
         }
 
         if (exportDir != null) {
@@ -121,6 +130,7 @@ public final class BenchmarkCli {
             csv.writeAtomic(exportDir.resolve("runs.csv"), csv.toRunsCsv(result.runs()));
             csv.writeAtomic(exportDir.resolve("run-statistics.csv"), csv.toRunStatisticsCsv(stats));
             csv.writeAtomic(exportDir.resolve("comparisons.csv"), csv.toComparisonsCsv(comparisons));
+            csv.writeAtomic(exportDir.resolve("scalability.csv"), csv.toScalabilityCsv(scalability));
             json.writeAtomic(exportDir.resolve("benchmark-report.json"), json.toJson(result, stats, comparisons));
             out.println("Exported CSV & JSON artifacts to: " + exportDir.toAbsolutePath());
         }

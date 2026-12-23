@@ -86,6 +86,20 @@ public final class CsvExporter {
         return sb.toString();
     }
 
+    public String toScalabilityCsv(List<StatisticalCalculator.ScalabilityRow> rows) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Test ID,Config,Statements,Compile Median ms,Compile ms/stmt,Relative Scale vs TC-27\n");
+        for (StatisticalCalculator.ScalabilityRow r : rows) {
+            sb.append(csvCell(r.testId())).append(',')
+                    .append(csvCell(r.config().name())).append(',')
+                    .append(r.statementCount()).append(',')
+                    .append(fmtMs(r.compileMedianMs())).append(',')
+                    .append(fmtMs(r.compileMsPerStatement())).append(',')
+                    .append(fmtMs(r.relativeScaleVs100())).append('\n');
+        }
+        return sb.toString();
+    }
+
     public String toComparisonsCsv(List<ComparisonSummary> rows) {
         StringBuilder sb = new StringBuilder();
         sb.append("Pair,Test ID,Base Config,Target Config,Compile Median Base ms,")
