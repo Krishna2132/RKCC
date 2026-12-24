@@ -1,0 +1,5 @@
+Pair,Test ID,Base Config,Target Config,Compile Median Base ms,Compile Median Target ms,Compile Speedup Ratio,Compile % Reduction,TAC Median Base ms,TAC Median Target ms,Status
+A vs B,TC-01,A,B,0.7686,,,,,,Pending / Unavailable config
+C vs D,TC-01,C,D,0.7302,,,,,,Pending / Unavailable config
+A vs C,TC-01,A,C,0.7686,0.7302,1.0526,4.9933,,,Measured
+B vs D,TC-01,B,D,,,,,,,Pending / Unavailable config
