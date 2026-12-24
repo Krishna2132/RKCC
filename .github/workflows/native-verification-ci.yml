@@ -23,14 +23,18 @@ jobs:
       RKCC_NATIVE_REQUIRED: "true"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
           cache: 'maven'
+          cache-dependency-path: |
+            modules/nativecode/pom.xml
+            modules/javacompiler/pom.xml
+            modules/benchmark/pom.xml
 
       - name: Install NASM, GNU binutils, and GCC
         run: |
@@ -41,7 +45,7 @@ jobs:
           gcc --version
 
       - name: Build and install nativecode module
-        run: mvn -B -f modules/nativecode/pom.xml clean install
+        run: bash .github/scripts/mvn-retry.sh reports/ci-logs/nativecode-build.log mvn -B -f modules/nativecode/pom.xml clean install
 
       - name: Run standalone NativeTestRunner with strict native requirement
         run: |
@@ -52,7 +56,7 @@ jobs:
 
       - name: Build, test, and install javacompiler with strict native checks
         run: |
-          mvn -B -f modules/javacompiler/pom.xml clean install -Drkcc.native.required=true
+          bash .github/scripts/mvn-retry.sh reports/ci-logs/javacompiler-build.log mvn -B -f modules/javacompiler/pom.xml clean install -Drkcc.native.required=true
           python3 -c '
           import glob, sys, xml.etree.ElementTree as ET
           total, skipped = 0, 0
@@ -71,16 +75,19 @@ jobs:
 
       - name: Verify benchmark module and run TC-01 native smoke benchmark
         run: |
-          mvn -B -f modules/benchmark/pom.xml clean verify
+          bash .github/scripts/mvn-retry.sh reports/ci-logs/benchmark-build.log mvn -B -f modules/benchmark/pom.xml clean verify
           java -cp "modules/benchmark/target/compiler-benchmark-0.1.0-SNAPSHOT.jar:modules/javacompiler/target/javacompiler-0.1.0-SNAPSHOT.jar:modules/nativecode/target/native-toolchain-0.1.0-SNAPSHOT.jar" \
             rkcc.benchmark.BenchmarkCli --audit --smoke --attempt-native --export-dir reports/linux-ci-smoke
 
       - name: Upload test and native benchmark reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: linux-native-and-benchmark-reports
+          if-no-files-found: warn
           path: |
+            modules/nativecode/target/surefire-reports/**
             modules/javacompiler/target/surefire-reports/**
             modules/benchmark/target/surefire-reports/**
             reports/linux-ci-smoke/**
+            reports/ci-logs/**
