@@ -62,15 +62,23 @@ public final class OutputComparator {
                 || jvm.exceptionType().contains("ArithmeticException");
         boolean nativeDivZero = rkcc.stderr().contains("/ by zero")
                 || rkcc.stderr().contains("ArithmeticException");
-        if (jvmDivZero && !nativeDivZero) {
+        if (!jvmDivZero) {
             return rkcc.withComparison(
-                    DifferentialStatus.SEMANTIC_MISMATCH,
-                    "Expected division-by-zero trap message on stderr matching JVM; actual native stderr="
-                            + rkcc.stderr().trim());
+                    DifferentialStatus.EXECUTION_FAILURE,
+                    "JVM failed without ArithmeticException (/ by zero); jvmStderr=" + jvm.stderr().trim());
+        }
+        if (!nativeDivZero || nativeExit != 1) {
+            DifferentialStatus status = nativeExit >= 128
+                    ? DifferentialStatus.EXECUTION_FAILURE
+                    : DifferentialStatus.SEMANTIC_MISMATCH;
+            return rkcc.withComparison(
+                    status,
+                    "Native exit/stderr did not match RKCC ArithmeticException trap (expected exit=1 with '/ by zero', got exit="
+                            + nativeExit + ", stderr=" + rkcc.stderr().trim() + ")");
         }
         return rkcc.withComparison(
                 DifferentialStatus.PASS,
-                "Matched runtime trap behavior (jvmExit=" + jvm.exitCode()
+                "Matched runtime ArithmeticException trap behavior (jvmExit=" + jvm.exitCode()
                         + ", nativeExit=" + nativeExit + ")");
     }
 
@@ -78,6 +86,11 @@ public final class OutputComparator {
             DifferentialTestCase testCase,
             JvmReferenceResult jvm,
             BackendExecutionRecord rkcc) {
+        if (!rkcc.stderr().isBlank()) {
+            return rkcc.withComparison(
+                    DifferentialStatus.EXECUTION_FAILURE,
+                    "Unexpected native stderr output on exit 0: " + rkcc.stderr().trim());
+        }
         if (testCase.outputs().isEmpty()) {
             String jvmNorm = jvm.stdout().replace("\r\n", "\n");
             String natNorm = rkcc.stdout().replace("\r\n", "\n");

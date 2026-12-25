@@ -178,6 +178,11 @@ class FourWayDifferentialFrameworkTest {
                 CompilerConfiguration.DEFAULT_O1, DifferentialStatus.NOT_RUN, true, "", "asm",
                 true, true, true, 0, "q=0\n", "", false, "");
         assertEquals(DifferentialStatus.SEMANTIC_MISMATCH, comparator.compare(trapCase, jvmTrap, missedTrap).status());
+
+        BackendExecutionRecord segfaultCrash = new BackendExecutionRecord(
+                CompilerConfiguration.TAC_O0, DifferentialStatus.NOT_RUN, true, "", "asm",
+                true, true, true, 139, "", "Segmentation fault", false, "");
+        assertEquals(DifferentialStatus.EXECUTION_FAILURE, comparator.compare(trapCase, jvmTrap, segfaultCrash).status());
     }
 
     @Test
