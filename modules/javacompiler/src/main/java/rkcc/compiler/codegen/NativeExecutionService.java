@@ -7,13 +7,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import rkcc.compiler.cache.CacheKey;
+import rkcc.compiler.cache.CachedToolchainDetector;
+import rkcc.compiler.cache.NativeBuildCache;
 import java.util.stream.Stream;
 
 /**
@@ -34,20 +36,39 @@ public final class NativeExecutionService {
 
     private final ToolchainAvailability availability;
     private final ProcessRunner processRunner;
+    /** Optional on-disk cache of linked executables; {@code null} means every run assembles and links. */
+    private final NativeBuildCache buildCache;
 
     /**
-     * Creates a service using live {@link NativeToolchainDetector} results and OS processes.
+     * Creates a service using the process-wide <i>cached</i> {@link NativeToolchainDetector} result and OS processes,
+     * so constructing a service no longer spawns {@code nasm}/{@code ld}/{@code gcc} (or several {@code wsl} processes)
+     * each time. Call {@code CachedToolchainDetector.shared().invalidate()} to force re-detection.
      */
     public NativeExecutionService() {
-        this(new NativeToolchainDetector().detect(), NativeExecutionService::runOsProcess);
+        this(CachedToolchainDetector.shared().get(), NativeExecutionService::runOsProcess);
     }
 
     /**
      * Creates a service with explicit toolchain metadata and process runner.
      */
     public NativeExecutionService(ToolchainAvailability availability, ProcessRunner processRunner) {
+        this(availability, processRunner, null);
+    }
+
+    /**
+     * @param buildCache when non-null, an identical assembly program (same toolchain) reuses its previously linked
+     *                   executable and skips the assemble and link steps; the program itself is still run every time
+     */
+    public NativeExecutionService(ToolchainAvailability availability, ProcessRunner processRunner,
+                                  NativeBuildCache buildCache) {
         this.availability = Objects.requireNonNull(availability, "availability must not be null");
         this.processRunner = Objects.requireNonNull(processRunner, "processRunner must not be null");
+        this.buildCache = buildCache;
+    }
+
+    /** A service with the same toolchain and runner that reuses linked executables from {@code cache}. */
+    public NativeExecutionService withBuildCache(NativeBuildCache cache) {
+        return new NativeExecutionService(availability, processRunner, cache);
     }
 
     /**
@@ -70,7 +91,7 @@ public final class NativeExecutionService {
                     + " Install prerequisites: " + String.join(" ; ", availability.installInstructions()));
         }
 
-        Instant totalStart = Instant.now();
+        long totalStartNanos = System.nanoTime();
         Path workDir = null;
         try {
             workDir = Files.createTempDirectory("rkcc-native-");
@@ -79,6 +100,28 @@ public final class NativeExecutionService {
             Path exeFile = workDir.resolve(request.programName());
 
             String lfAssembly = request.assemblySource().replace("\r\n", "\n");
+
+            CacheKey buildKey = buildCache == null ? null : CacheKey.ofParts(
+                    "native-build", lfAssembly, availability.mode().name(),
+                    availability.nasmVersion().orElse(""), availability.linkerVersion().orElse(""),
+                    availability.gccVersion().orElse(""));
+            Optional<Path> cachedExe = buildKey == null ? Optional.empty() : buildCache.lookup(buildKey);
+            if (cachedExe.isPresent()) {
+                // Cache hit: skip nasm and ld/gcc entirely and run the previously linked executable.
+                String cachedArg = NativeToolchainDetector.toExecutionPath(cachedExe.get(), availability.mode());
+                ProcessExecutionResult cachedRun = processRunner.run(
+                        wrapCommand(availability.mode(), List.of(cachedArg)), workDir, request.executionTimeout());
+                return new AssemblyExecutionResult(
+                        true,
+                        true,
+                        !cachedRun.timedOut(),
+                        availability,
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.of(cachedRun),
+                        Duration.ofNanos(System.nanoTime() - totalStartNanos));
+            }
+
             Files.writeString(asmFile, lfAssembly, StandardCharsets.UTF_8);
 
             String asmArg = NativeToolchainDetector.toExecutionPath(asmFile, availability.mode());
@@ -98,7 +141,7 @@ public final class NativeExecutionService {
                         Optional.of(nasmRes),
                         Optional.empty(),
                         Optional.empty(),
-                        Duration.between(totalStart, Instant.now()));
+                        Duration.ofNanos(System.nanoTime() - totalStartNanos));
             }
 
             List<String> linkBaseCmd = requiresLibcLinking(lfAssembly)
@@ -115,7 +158,11 @@ public final class NativeExecutionService {
                         Optional.of(nasmRes),
                         Optional.of(ldRes),
                         Optional.empty(),
-                        Duration.between(totalStart, Instant.now()));
+                        Duration.ofNanos(System.nanoTime() - totalStartNanos));
+            }
+
+            if (buildKey != null) {
+                buildCache.store(buildKey, exeFile);     // best effort; a failed store is only a future miss
             }
 
             List<String> execCmd = wrapCommand(availability.mode(), List.of(exeArg));
@@ -128,7 +175,7 @@ public final class NativeExecutionService {
                     Optional.of(nasmRes),
                     Optional.of(ldRes),
                     Optional.of(execRes),
-                    Duration.between(totalStart, Instant.now()));
+                    Duration.ofNanos(System.nanoTime() - totalStartNanos));
         } catch (IOException ex) {
             throw new NativeExecutionException("I/O error during native execution: " + ex.getMessage(), ex);
         } catch (InterruptedException ex) {
@@ -143,11 +190,22 @@ public final class NativeExecutionService {
         if (assemblySource == null || assemblySource.isBlank()) {
             return false;
         }
-        for (String line : assemblySource.split("\n")) {
-            String trimmed = line.trim();
-            if (trimmed.equals("global main") || trimmed.startsWith("extern ")) {
+        // Scan line by line without allocating a String per line; trimming matches String.trim() (chars <= ' ').
+        int length = assemblySource.length();
+        int lineStart = 0;
+        while (lineStart <= length) {
+            int lineEnd = assemblySource.indexOf('\n', lineStart);
+            if (lineEnd < 0) lineEnd = length;
+            int from = lineStart;
+            int to = lineEnd;
+            while (from < to && assemblySource.charAt(from) <= ' ') from++;
+            while (to > from && assemblySource.charAt(to - 1) <= ' ') to--;
+            int len = to - from;
+            if ((len == 11 && assemblySource.startsWith("global main", from))
+                    || (len >= 7 && assemblySource.startsWith("extern ", from))) {
                 return true;
             }
+            lineStart = lineEnd + 1;
         }
         return false;
     }
@@ -167,7 +225,7 @@ public final class NativeExecutionService {
             List<String> command,
             Path workingDirectory,
             Duration timeout) throws IOException, InterruptedException {
-        Instant start = Instant.now();
+        long startNanos = System.nanoTime();
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.directory(workingDirectory.toFile());
         Process proc = pb.start();
@@ -191,7 +249,7 @@ public final class NativeExecutionService {
                 exitCode,
                 stdoutBuf.toString(StandardCharsets.UTF_8),
                 stderrBuf.toString(StandardCharsets.UTF_8),
-                Duration.between(start, Instant.now()),
+                Duration.ofNanos(System.nanoTime() - startNanos),
                 timedOut,
                 command);
     }

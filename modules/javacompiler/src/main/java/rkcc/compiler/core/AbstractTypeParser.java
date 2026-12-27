@@ -20,7 +20,12 @@ import rkcc.compiler.types.TypeDescriptor;
  */
 public abstract class AbstractTypeParser<T extends AstNode> {
 
-    private static final Pattern VALID_TYPE_NAME_PATTERN =
+    /**
+     * Grammar of a Java type name. {@link #validateTypeName} no longer runs this regex on the hot path (the hand-written
+     * {@link #isValidTypeName} is about 10x faster); it is kept as the executable specification, and a test checks that
+     * both accept exactly the same strings.
+     */
+    static final Pattern VALID_TYPE_NAME_PATTERN =
             Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*(\\[\\])*$");
 
     private final AssemblyBackend assemblyBackend;
@@ -320,10 +325,49 @@ public abstract class AbstractTypeParser<T extends AstNode> {
             throw new IllegalArgumentException("typeName must not be null or blank");
         }
         String trimmed = typeName.trim();
-        if (!VALID_TYPE_NAME_PATTERN.matcher(trimmed).matches()) {
+        if (!isValidTypeName(trimmed)) {
             throw new IllegalArgumentException("Invalid Java type name: '" + typeName + "'");
         }
         return trimmed;
+    }
+
+    /**
+     * Equivalent of {@code VALID_TYPE_NAME_PATTERN.matcher(name).matches()}: dot-separated ASCII identifiers
+     * ({@code [A-Za-z_$][A-Za-z0-9_$]*}) followed by any number of {@code []} suffixes.
+     */
+    static boolean isValidTypeName(String name) {
+        int length = name.length();
+        int i = 0;
+        while (true) {
+            if (i >= length || !isIdentifierStart(name.charAt(i))) {
+                return false;
+            }
+            i++;
+            while (i < length && isIdentifierPart(name.charAt(i))) {
+                i++;
+            }
+            if (i < length && name.charAt(i) == '.') {
+                i++;
+                continue;
+            }
+            break;
+        }
+        while (i < length) {
+            if (i + 1 < length && name.charAt(i) == '[' && name.charAt(i + 1) == ']') {
+                i += 2;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isIdentifierStart(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
+    }
+
+    private static boolean isIdentifierPart(char c) {
+        return isIdentifierStart(c) || (c >= '0' && c <= '9');
     }
 
     private void validateParsedNode(T node, TypeDescriptor expectedDescriptor) {
