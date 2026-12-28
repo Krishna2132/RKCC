@@ -13,7 +13,7 @@ Practical setup instructions and verified compatibility findings for running RKC
 | Setting | Minimum Requirement | Verified Recommended Configuration |
 |---|---|---|
 | Host OS | Windows 10 / 11 (64-bit, virtualization enabled) | Windows 11 (64-bit) |
-| Host RAM | 8 GB | 16 GB+ (`4096 MB` guest on 16 GB hosts; `6144 MB` when &gt; 8 GB host RAM is free) |
+| Host RAM | 8 GB | 16 GB+ (`4096 MB` guest on 16 GB hosts; `6144 MB` when `> 8 GB` host RAM is free) |
 | Virtual CPUs | `2 vCPUs` | `2 vCPUs` (`--paravirtprovider kvm`) on 16 GB Windows Hyper-V hosts |
 | Virtual Disk | `30 GB` free host storage | `40 GB` dynamically allocated VDI (SATA AHCI) |
 | Firmware | Legacy BIOS | BIOS (`--firmware bios`; EFI stalled at initramfs under NEM) |
@@ -164,7 +164,11 @@ mvn -o javafx:run -Djavafx.args="$HOME/my-project --extensions"
 |---|---|---|
 | VirtualBox `7.2.24` on Windows 11 Hyper-V (`NEM`) | PASS | Clean `37.3 s` cold boot (`2 vCPU / 4096 MB`, BIOS, `3D OFF`); `34.1 s` at `4 vCPU / 6144 MB` when host free RAM was sufficient |
 | `modules/javacompiler` strict Linux native suite | PASS (`212/212`) | `0` failures, `0` errors, `0` skipped (`-Drkcc.native.required=true`) |
-| Python extension capture tests | PASS (`6/6`) | Passed on both main and marketplace branches |
+| Studio Linux ELF64 assembly & execution (`RkccLinuxNativeBuildTest`) | PASS (`4/4`) | Assembled `.asm` with `nasm -f elf64`, linked ELF64 via `ld`, verified real binary execution & exit code in Ubuntu (`0` skipped) |
+| JavaFX test lifecycle isolation & UI suites inside Ubuntu Xorg | PARTIAL / PASS | `MarketplaceUiAndSecurityTest` (`3/3`), `ExtensionsHubViewTest` (`2/2`), `JavaFxTestToolkitLifecycleTest` (`1/1`), `StudioUiSurfaceTest` (`1/1`), `CompilerUiIntegrationTest` (`1/1`), `ExtensionResourceIntegrationTest` (`2/2`) passed; `SplitEditorAndUiIntegrationTest` hit `15s` `TimeoutException` under 2-vCPU NEM `SWPipeline` cold load (`10.78 s` standalone) |
+| Full Studio Windows build (`mvn clean verify`) | PASS (`90/91`, `1` skipped) | `0` failures, `0` errors; `executesRealElf64BinaryEndToEndOnLinuxWhenNasmAndLdAvailable` skipped on Windows |
+| Full Studio Ubuntu build (`mvn clean verify`) | INCOMPLETE / BLOCKED | Subprocess-heavy `CompilerExecutionAndBenchmarkTest` hit 3 `TimeoutException`s under `2 vCPU` Hyper-V/NEM scheduler stalls; live GUI `Compile & Run` ELF64 click-through pending |
+| Python extension capture tests | PASS (`6/6`) | Passed on both official main and Studio compatibility branches |
 | RKCC Studio GUI startup, editing, and persistence | PASS | RichTextFX syntax highlighting, `Ctrl+S` save, file-watcher reload, fullscreen `F11`, `~/.rkcc-studio` persistence |
 | Toolchain detection, diagnostics, Tokens, AST, Assembly, Benchmarking | PASS | Detected OpenJDK `21.0.13.1`, `javac`, `NASM 2.16.01`, `GCC 13.3.0`, and RKCC compilers; benchmark ran 5 iterations |
 | Open VSX Marketplace over NAT | PASS | Loaded live catalog (`20` of `26,248` extensions), metadata, icons, and compatibility inspector |
@@ -175,7 +179,8 @@ mvn -o javafx:run -Djavafx.args="$HOME/my-project --extensions"
 - VMware Workstation / Player compatibility was not tested.
 - Studio Optimization toolbar controls require a configured compiler capability handshake (`--capabilities-json`).
 - Program graph visualizations (`CFG`, call graph, dependency graph) are not yet integrated in the Studio UI (`IR / Analysis` tab reserves this slot).
-- Baseline verification before fixes identified two bugs addressed in this branch: JavaFX test-thread shutdown after `SplitEditorAndUiIntegrationTest` (`Platform.setImplicitExit(false)`) and missing NASM/linker invocation during `Compile & Run` for `LINUX_X86_64` in `RkccJavaCompilerProvider`. Section 4 will be updated after post-fix verification inside the VM.
+- `SplitEditorAndUiIntegrationTest` passes standalone (`10.78 s`) under Ubuntu Xorg (`SWPipeline`) and in full Windows verification, yet can exceed its `15 s` stage-show wait during cold full-suite runs on `2 vCPU` Hyper-V/NEM guests.
+- Single-pass uninterrupted `mvn clean verify` and live GUI `Compile & Run` ELF64 verification inside VirtualBox (`2 vCPU`, `Hyper-V NEM`) remain pending due to guest CPU scheduler stalls during multi-subprocess compiler tests (`CompilerExecutionAndBenchmarkTest`).
 
 ## 6. Troubleshooting
 
