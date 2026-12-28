@@ -51,20 +51,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MarketplaceUiAndSecurityTest {
 
-    private static final AtomicBoolean TOOLKIT_STARTED = new AtomicBoolean(false);
     private HttpServer server;
 
     @BeforeAll
     static void initJavaFx() throws Exception {
-        if (TOOLKIT_STARTED.compareAndSet(false, true)) {
-            CompletableFuture<Void> ready = new CompletableFuture<>();
-            try {
-                Platform.startup(() -> ready.complete(null));
-            } catch (IllegalStateException alreadyRunning) {
-                ready.complete(null);
-            }
-            ready.get(10, TimeUnit.SECONDS);
-        }
+        JavaFxTestToolkit.ensureStarted();
     }
 
     @AfterEach
