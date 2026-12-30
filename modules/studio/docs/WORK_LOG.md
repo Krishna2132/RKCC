@@ -236,14 +236,14 @@
 - **Live Desktop Verification & Visual Audit (`docs/screenshots/milestone-06b/`)**: Verified real JDK compilation/execution, broken-source `javac` diagnostics in `Problems`, real `BoolCompiler` NASM generation in `Compiler Explorer > Assembly`, Schema v1 Contract CLI activation/AST expansion, `Performance` BarChart & `Benchmarks` table, `Extensions Hub` M06 regression, and `1000x650` responsive toolbar wrapping; caught & fixed pre-launch process cancellation race, white table filler header artifacts, collapsed AST initial state, and dock chart spacing before finalizing.
 
 ### Known Limitations & Pending Tasks
-- Upstream `modules/javacompiler` is on `upstream/main` (not force-merged locally); host OS lacks `nasm` and installed WSL distro (assembly works cleanly, ELF64 execution awaits WSL/NASM); Ankit acceleration & Janesh optimization CLI flags stay cleanly capability-gated until compiler branches merge; `LSP4J`, `JGit`, PTY Terminal, Neovim RPC, and Multi-Cursor remain deferred to `M08–M15`.
+- Host OS (prior to Linux/VM verification) lacked `nasm` and installed WSL distro (assembly works cleanly, ELF64 execution runs on Linux/WSL); multi-cursor and `LSP4J`/`JGit`/PTY Terminal remain deferred to `M08–M15`.
 
 ---
 
 ## Milestone 07 — Production-Grade Open VSX Registry Marketplace Integration
 
 - **Milestone**: 07
-- **Branch**: `krishna/editor-marketplace` (branched from Milestone 06B `7db4ce3`; `krishna/editor-workspace`, `krishna/code-editor`, and PR #3 untouched; **local only — not pushed**)
+- **Branch**: `krishna/editor-marketplace` (branched from Milestone 06B `7db4ce3`; `krishna/editor-workspace`, `krishna/code-editor`, and PR #3 untouched)
 - **Execution Dates**: `2026-12-17` to `2026-12-18` (Asia/Kolkata, +0530)
 
 ### Implemented Features
@@ -263,3 +263,29 @@
 
 ### Known Limitations & Pending Tasks
 - Declarative-only execution remains enforced; JS Extension Host, Oniguruma TextMate execution, `LSP4J`, `DAP`, `JGit`, PTY Terminal, Neovim RPC, and Multi-Cursor remain honestly deferred to `M08–M15`.
+
+---
+
+## Milestone 07 — UI Polish, Navigation, Diagnostics & Responsiveness
+
+- **Milestone**: 07
+- **Branch**: `riya/studio-ux`
+- **Start Time**: `2026-12-01T00:58:07+05:30`
+- **End Time**: `2026-12-21T11:56:41+05:30`
+
+### Implemented Features
+1. Header filename and unsaved indicator, Exit Full Screen button, `F11`, CSS warning fix.
+2. `NavigationHistory` (with `NavigationHistoryTest`), `Alt+Left/Right`, Go menu wiring.
+3. Go to Symbol (`StructureNavigator`, `SymbolPickerOverlay`).
+4. Inline diagnostics and hover tooltips (`DiagnosticMarkerHelper`, `StyleSpanMerger`, `RichTextEditorSurface`).
+5. Toast notifications, Copy Diagnostic, empty states, toolchain hint.
+6. Keyboard Shortcuts overlay, Welcome quick-start, tab Close Saved, tooltips and middle-click close.
+7. Async file loading, search debounce, focus restoration, `1000x650` layout fixes.
+
+### Testing & Verification Results
+- `mvn clean verify`: **Passed** (`117` tests, `34` test classes, `0` failures, `0` errors, `0` skipped, total time `01:20 min`) at `2026-12-21T11:56:25+05:30`.
+- `git diff --check`: clean.
+- Desktop verification at `1440x900`, maximized, `1000x650` and full screen; screenshots in `docs/screenshots/milestone-07/`.
+
+### Known Limitations
+- Same as the Pending list in `PROGRESS.md`.
