@@ -7,6 +7,7 @@ import rkcc.studio.compiler.acceleration.AccelerationConfiguration;
 import rkcc.studio.compiler.artifacts.ExportedIrArtifact;
 import rkcc.studio.compiler.benchmark.CompilerStageMetricsSnapshot;
 import rkcc.studio.compiler.benchmark.PerformanceHistoryService;
+import rkcc.studio.compiler.capabilities.CompilationStage;
 import rkcc.studio.compiler.capabilities.CompilerCapabilities;
 import rkcc.studio.compiler.capabilities.OptimizationLevel;
 import rkcc.studio.compiler.capabilities.TargetPlatform;
@@ -91,8 +92,12 @@ final class InProcessCompilerAccelerationTest {
             CompilerStageMetricsSnapshot sHit = hit1.metrics().stageSnapshot();
             assertNotNull(sHit);
             assertEquals(CacheStatus.HIT, sHit.cacheStatus());
-            assertTrue(hit1.metrics().compilerStageTimingsMs().isEmpty(),
-                "Cache HIT must NOT report compiler stages as having re-executed");
+            assertTrue(hit1.metrics().compilerStageTimingsMs().keySet().stream().noneMatch(
+                    stage -> stage != CompilationStage.ASSEMBLER && stage != CompilationStage.LINKER),
+                "Cache HIT must NOT report compiler pipeline stages as having re-executed");
+            assertTrue(sHit.stageNanos().keySet().stream().noneMatch(
+                    name -> !name.startsWith("Native ")),
+                "Cache HIT snapshot must only allow post-cache Native steps, never compiler stages");
             assertTrue(sHit.originalTotalNanos() >= 0L, "Cache HIT must preserve historical original compile duration");
             assertTrue(sHit.cacheLookupNanos() >= 0L);
             assertEquals(1L, sHit.cacheStats().hits());

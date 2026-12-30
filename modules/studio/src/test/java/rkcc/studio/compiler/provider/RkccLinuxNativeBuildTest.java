@@ -499,11 +499,15 @@ final class RkccLinuxNativeBuildTest {
         Files.writeString(javaFile, wrapped);
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
         assertEquals(0, javac.run(null, null, null, javaFile.toString()));
-        Process p = new ProcessBuilder(
+        ProcessBuilder pb = new ProcessBuilder(
             Path.of(System.getProperty("java.home"), "bin", "java").toString(),
             "-cp", dir.toString(), "RefMain"
-        ).redirectErrorStream(true).start();
+        );
+        pb.environment().remove("JDK_JAVA_OPTIONS");
+        pb.environment().remove("JAVA_TOOL_OPTIONS");
+        Process p = pb.start();
         String out = new String(p.getInputStream().readAllBytes());
+        p.getErrorStream().readAllBytes();
         assertEquals(0, p.waitFor());
         return normalizeOutput(out);
     }

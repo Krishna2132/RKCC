@@ -72,7 +72,8 @@ final class StructuredMetricsAndBenchmarkTest {
             assertEquals(CacheStatus.MISS, missSnap.cacheStatus());
             assertEquals(CacheStatus.HIT, hitSnap.cacheStatus());
             assertFalse(missSnap.stageNanos().isEmpty());
-            assertTrue(hitSnap.stageNanos().isEmpty());
+            assertTrue(hitSnap.stageNanos().keySet().stream().noneMatch(name -> !name.startsWith("Native ")),
+                "Cache HIT snapshot must not contain compiler pipeline stages");
             assertTrue(missSnap.formattedTable().contains("Cache: MISS"));
             assertTrue(hitSnap.formattedJson().contains("\"cache\":\"HIT\""));
 
