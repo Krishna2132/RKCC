@@ -4,6 +4,7 @@ import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import rkcc.compiler.cache.CacheStats;
+import rkcc.compiler.metrics.CacheStatus;
 import rkcc.studio.compiler.acceleration.AccelerationConfiguration;
 import rkcc.studio.compiler.artifacts.CompilerArtifact;
 import rkcc.studio.compiler.benchmark.BenchmarkRequest;
@@ -582,18 +583,28 @@ public final class CompilerService {
             List<Double> comparisonSamples = new ArrayList<>();
             Path buildDir = cfg.resolveSafeBuildDirectory(req.workspaceRoot(), req.sourceFile());
             Boolean equivalentOut = null;
+            CacheStatus observedPrimaryStatus = CacheStatus.NOT_USED;
 
             for (int i = 0; i < req.warmUpIterations(); i++) {
                 if (benchmarkCancelFlag.get()) {
                     return finishCancelledBenchmark(req, caps, primarySamples, comparisonSamples);
                 }
-                CompilationResult warm = runSingleIteration(provider, req, buildDir, toolchain, caps, false, false);
+                CompilationResult warm = runSingleIteration(provider, req, buildDir, toolchain, caps,
+                    req.accelerationConfig().enabled() || req.mode() == BenchmarkRequest.BenchmarkMode.ACCELERATED_VS_BASELINE,
+                    req.optimizationConfig().enabled());
                 if (!warm.success()) {
                     BenchmarkResult err = failedBenchmark(req, "Warm-up compilation failed: " + warm.summaryMessage(), warm.cancelled());
                     stateProperty.set(warm.cancelled() ? CompilationState.CANCELLED : CompilationState.FAILED);
                     benchmarkListeners.forEach(l -> l.accept(err));
                     return err;
                 }
+            }
+            if (req.mode() == BenchmarkRequest.BenchmarkMode.ACCELERATED_VS_BASELINE
+                && req.warmUpIterations() == 0
+                && RkccJavaCompilerProvider.ID.equalsIgnoreCase(req.providerId())
+                && !InProcessRkccCompilerBridge.shouldUseExternalCli(cfg)) {
+                // Prime one cache entry so ACCELERATED_VS_BASELINE cleanly contrasts uncached vs cache HIT
+                runSingleIteration(provider, req, buildDir, toolchain, caps, true, req.optimizationConfig().enabled());
             }
 
             for (int i = 0; i < req.measuredIterations(); i++) {
@@ -622,13 +633,16 @@ public final class CompilerService {
                     }
                     primarySamples.add(exec.metrics().editorMeasuredRuntimeMs());
                 } else if (req.mode() == BenchmarkRequest.BenchmarkMode.ACCELERATED_VS_BASELINE) {
-                    CompilationResult base = runSingleIteration(provider, req, buildDir, toolchain, caps, false, false);
-                    CompilationResult acc = runSingleIteration(provider, req, buildDir, toolchain, caps, true, false);
+                    CompilationResult base = runSingleIteration(provider, req, buildDir, toolchain, caps, false, req.optimizationConfig().enabled());
+                    CompilationResult acc = runSingleIteration(provider, req, buildDir, toolchain, caps, true, req.optimizationConfig().enabled());
                     if (!base.success() || !acc.success()) {
                         BenchmarkResult err = failedBenchmark(req, "Comparison compile failed.", base.cancelled() || acc.cancelled());
                         stateProperty.set(CompilationState.FAILED);
                         benchmarkListeners.forEach(l -> l.accept(err));
                         return err;
+                    }
+                    if (acc.metrics() != null && acc.metrics().stageSnapshot() != null) {
+                        observedPrimaryStatus = acc.metrics().stageSnapshot().cacheStatus();
                     }
                     comparisonSamples.add(base.metrics().editorMeasuredTotalMs());
                     primarySamples.add(acc.metrics().editorMeasuredTotalMs());
@@ -669,6 +683,9 @@ public final class CompilerService {
                         benchmarkListeners.forEach(l -> l.accept(err));
                         return err;
                     }
+                    if (res.metrics() != null && res.metrics().stageSnapshot() != null) {
+                        observedPrimaryStatus = res.metrics().stageSnapshot().cacheStatus();
+                    }
                     primarySamples.add(res.metrics().editorMeasuredTotalMs());
                 }
             }
@@ -680,9 +697,7 @@ public final class CompilerService {
             double pct = compStats != null
                 ? BenchmarkStatistics.percentageImprovement(compStats.meanMs(), primaryStats.meanMs()) : Double.NaN;
 
-            String methodology = req.warmUpIterations() > 0
-                ? "Warm (" + req.warmUpIterations() + " warm-up; Cache State Unverified)"
-                : "Cold Start (0 warm-up; Cache State Unverified)";
+            String methodology = describeBenchmarkMethodology(req, observedPrimaryStatus);
 
             BenchmarkResult finished = new BenchmarkResult(
                 UUID.randomUUID().toString(),
@@ -804,11 +819,34 @@ public final class CompilerService {
             req.targetPlatform(),
             req.configuration(),
             useAccel ? req.accelerationConfig() : AccelerationConfiguration.disabled(),
-            useOpt ? req.optimizationConfig() : OptimizationConfiguration.disabled(),
+            useOpt
+                ? (req.optimizationConfig().enabled()
+                    ? req.optimizationConfig()
+                    : req.optimizationConfig().withLevel(OptimizationLevel.STANDARD))
+                : OptimizationConfiguration.disabled().withUseTacBackend(req.optimizationConfig().useTacBackend()),
             true,
             true
         );
         return provider.compile(cr, toolchain, caps, processManager);
+    }
+
+    private String describeBenchmarkMethodology(BenchmarkRequest req, CacheStatus observed) {
+        if (req.mode() == BenchmarkRequest.BenchmarkMode.ACCELERATED_VS_BASELINE) {
+            return observed == CacheStatus.HIT
+                ? "Uncached Recompile vs Warm Cache HIT (" + req.warmUpIterations() + " warm-up)"
+                : "Baseline vs Accelerated (" + req.warmUpIterations() + " warm-up, Cache=" + observed + ")";
+        }
+        if (observed == CacheStatus.HIT) {
+            return req.warmUpIterations() > 0
+                ? "Warm Cached HIT (" + req.warmUpIterations() + " warm-up)"
+                : "Mixed Cold Miss + Cached HIT (0 warm-up)";
+        }
+        if (observed == CacheStatus.NOT_USED && req.accelerationConfig() != null && req.accelerationConfig().bypassCache()) {
+            return "True Uncached Recompile (Bypass Cache, " + req.warmUpIterations() + " warm-up)";
+        }
+        return req.warmUpIterations() > 0
+            ? "Warm (" + req.warmUpIterations() + " warm-up; Cache=" + observed + ")"
+            : "Cold Start (0 warm-up; Cache=" + observed + ")";
     }
 
     private BenchmarkResult finishCancelledBenchmark(

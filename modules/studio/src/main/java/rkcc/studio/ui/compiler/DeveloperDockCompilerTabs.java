@@ -16,6 +16,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
@@ -27,13 +28,17 @@ import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import org.kordamp.ikonli.codicons.Codicons;
 import org.kordamp.ikonli.javafx.FontIcon;
+import rkcc.compiler.metrics.CacheStatus;
 import rkcc.studio.compiler.acceleration.CacheStatistics;
 import rkcc.studio.compiler.benchmark.BenchmarkResult;
 import rkcc.studio.compiler.benchmark.CompilationMetrics;
+import rkcc.studio.compiler.benchmark.CompilerStageMetricsSnapshot;
+import rkcc.studio.compiler.benchmark.PerformanceHistoryService;
 import rkcc.studio.compiler.capabilities.CompilationStage;
 import rkcc.studio.compiler.configuration.CompilerConfiguration;
 import rkcc.studio.compiler.diagnostics.CompilerDiagnostic;
@@ -80,9 +85,18 @@ public final class DeveloperDockCompilerTabs {
     private final TextArea commandConsoleArea = new TextArea();
 
     // Performance Dashboard
+    private final Label cacheBadgeLabel = new Label("IDLE");
     private final Label perfSummaryLabel = new Label("Run a compilation or benchmark to inspect real timing measurements.");
     private final Label cacheStatsLabel = new Label("Cache Statistics: Unavailable (no backend acceleration statistics reported).");
+    private final Label structuralMetricsLabel = new Label("");
+    private final VBox stageBarsBox = new VBox(5);
+    private final Button copyMetricsTableBtn = new Button("Copy Table");
+    private final Button copyMetricsJsonBtn = new Button("Copy JSON");
+    private final Button exportMetricsJsonBtn = new Button("Export JSON...");
+    private final ObservableList<PerformanceHistoryService.PerformanceRecord> perfHistoryRows = FXCollections.observableArrayList();
+    private final TableView<PerformanceHistoryService.PerformanceRecord> perfHistoryTable = new TableView<>(perfHistoryRows);
     private final BarChart<String, Number> perfChart;
+    private CompilerStageMetricsSnapshot latestStageSnapshot;
 
     // Benchmarks
     private final ObservableList<BenchmarkResult> benchmarkRows = FXCollections.observableArrayList();
@@ -325,16 +339,106 @@ public final class DeveloperDockCompilerTabs {
     }
 
     private ScrollPane buildPerformancePanel() {
+        cacheBadgeLabel.getStyleClass().addAll("ext-pill", "ext-badge-neutral");
+        cacheBadgeLabel.setMinWidth(Region.USE_PREF_SIZE);
+
         perfSummaryLabel.getStyleClass().add("empty-state-body");
         perfSummaryLabel.setWrapText(true);
         cacheStatsLabel.getStyleClass().add("empty-state-body");
         cacheStatsLabel.setWrapText(true);
-        VBox body = new VBox(8, perfSummaryLabel, cacheStatsLabel, perfChart);
+        structuralMetricsLabel.getStyleClass().add("empty-state-body");
+        structuralMetricsLabel.setWrapText(true);
+
+        copyMetricsTableBtn.getStyleClass().add("secondary-button");
+        copyMetricsTableBtn.setDisable(true);
+        copyMetricsTableBtn.setOnAction(e -> {
+            if (latestStageSnapshot != null && !latestStageSnapshot.formattedTable().isEmpty()) {
+                ClipboardContent cc = new ClipboardContent();
+                cc.putString(latestStageSnapshot.formattedTable());
+                Clipboard.getSystemClipboard().setContent(cc);
+                notifications.notify(NotificationService.Level.INFO, "Copied metrics table to clipboard.");
+            }
+        });
+
+        copyMetricsJsonBtn.getStyleClass().add("secondary-button");
+        copyMetricsJsonBtn.setDisable(true);
+        copyMetricsJsonBtn.setOnAction(e -> {
+            if (latestStageSnapshot != null && !latestStageSnapshot.formattedJson().isEmpty()) {
+                ClipboardContent cc = new ClipboardContent();
+                cc.putString(latestStageSnapshot.formattedJson());
+                Clipboard.getSystemClipboard().setContent(cc);
+                notifications.notify(NotificationService.Level.INFO, "Copied metrics JSON to clipboard.");
+            }
+        });
+
+        exportMetricsJsonBtn.getStyleClass().add("secondary-button");
+        exportMetricsJsonBtn.setDisable(true);
+        exportMetricsJsonBtn.setOnAction(e -> exportMetricsSnapshotJson());
+
+        FlowPane actions = new FlowPane(6, 6, cacheBadgeLabel, copyMetricsTableBtn, copyMetricsJsonBtn, exportMetricsJsonBtn);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        Label stagesHeading = new Label("Pipeline Stage Timings (ns / ms)");
+        stagesHeading.getStyleClass().add("section-heading");
+        stageBarsBox.setPadding(new Insets(4, 0, 4, 0));
+
+        Label histHeading = new Label("Recent Compilation Comparison (Unmodified Latest First)");
+        histHeading.getStyleClass().add("section-heading");
+        configurePerfHistoryTable();
+
+        VBox body = new VBox(
+            8,
+            actions,
+            perfSummaryLabel,
+            cacheStatsLabel,
+            structuralMetricsLabel,
+            stagesHeading,
+            stageBarsBox,
+            perfChart,
+            histHeading,
+            perfHistoryTable
+        );
         body.setPadding(new Insets(10));
         ScrollPane sp = new ScrollPane(body);
         sp.setFitToWidth(true);
         sp.getStyleClass().add("welcome-scroll");
         return sp;
+    }
+
+    private void configurePerfHistoryTable() {
+        perfHistoryTable.getStyleClass().add("studio-table");
+        perfHistoryTable.setPrefHeight(165);
+
+        TableColumn<PerformanceHistoryService.PerformanceRecord, String> srcCol = new TableColumn<>("Source");
+        srcCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().sourceName()));
+        srcCol.setPrefWidth(120);
+
+        TableColumn<PerformanceHistoryService.PerformanceRecord, String> modeCol = new TableColumn<>("Backend / Opt");
+        modeCol.setCellValueFactory(c -> new SimpleStringProperty(
+            c.getValue().backendMode() != null ? c.getValue().backendMode() : "Default"));
+        modeCol.setPrefWidth(105);
+
+        TableColumn<PerformanceHistoryService.PerformanceRecord, String> cacheCol = new TableColumn<>("Cache");
+        cacheCol.setCellValueFactory(c -> new SimpleStringProperty(
+            c.getValue().cacheStatus() != null ? c.getValue().cacheStatus().name() : "N/A"));
+        cacheCol.setPrefWidth(80);
+
+        TableColumn<PerformanceHistoryService.PerformanceRecord, String> durCol = new TableColumn<>("This Call (ms)");
+        durCol.setCellValueFactory(c -> new SimpleStringProperty(String.format(
+            Locale.US, "%.3f", c.getValue().compilerReportedMs() != null
+                ? c.getValue().compilerReportedMs()
+                : c.getValue().editorDurationMs())));
+        durCol.setPrefWidth(100);
+
+        TableColumn<PerformanceHistoryService.PerformanceRecord, String> origCol = new TableColumn<>("Fresh Cost (ms)");
+        origCol.setCellValueFactory(c -> new SimpleStringProperty(
+            c.getValue().originalCompileMs() != null
+                ? String.format(Locale.US, "%.3f", c.getValue().originalCompileMs())
+                : "-"));
+        origCol.setPrefWidth(105);
+
+        perfHistoryTable.getColumns().setAll(srcCol, modeCol, cacheCol, durCol, origCol);
+        perfHistoryTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
     }
 
     private VBox buildBenchmarksPanel() {
@@ -430,31 +534,86 @@ public final class DeveloperDockCompilerTabs {
         if (m == null) {
             return;
         }
+        CompilerStageMetricsSnapshot snap = m.stageSnapshot();
+        this.latestStageSnapshot = snap;
+        boolean hasExport = snap != null && (!snap.formattedTable().isEmpty() || !snap.formattedJson().isEmpty());
+        copyMetricsTableBtn.setDisable(!hasExport);
+        copyMetricsJsonBtn.setDisable(!hasExport);
+        exportMetricsJsonBtn.setDisable(!hasExport);
+
+        cacheBadgeLabel.getStyleClass().removeAll(
+            "ext-badge-import", "ext-badge-host", "ext-badge-invalid", "ext-badge-manifest", "ext-badge-neutral");
+        if (snap != null) {
+            switch (snap.cacheStatus()) {
+                case HIT -> {
+                    cacheBadgeLabel.setText("CACHE HIT");
+                    cacheBadgeLabel.getStyleClass().add("ext-badge-import");
+                }
+                case MISS -> {
+                    cacheBadgeLabel.setText("CACHE MISS");
+                    cacheBadgeLabel.getStyleClass().add("ext-badge-manifest");
+                }
+                case NOT_USED -> {
+                    cacheBadgeLabel.setText("CACHE BYPASSED");
+                    cacheBadgeLabel.getStyleClass().add("ext-badge-neutral");
+                }
+            }
+        } else {
+            cacheBadgeLabel.setText("EXTERNAL");
+            cacheBadgeLabel.getStyleClass().add("ext-badge-neutral");
+        }
+
         StringBuilder sb = new StringBuilder();
         sb.append(String.format(
             Locale.US,
-            "Latest Build: %s (%s) · Editor Elapsed: %.2f ms · Backend Reported: %s · Artifacts: %d bytes",
+            "Latest Build: %s (%s) · Editor Request: %.3f ms · Backend Reported: %s · Artifacts: %d bytes",
             res.sourceFile().getFileName(),
             res.providerDisplayName(),
             m.editorMeasuredTotalMs(),
             m.compilerReportedTotalMs() != null
-                ? String.format(Locale.US, "%.2f ms", m.compilerReportedTotalMs())
+                ? String.format(Locale.US, "%.3f ms", m.compilerReportedTotalMs())
                 : "Unavailable",
             m.totalArtifactBytes()
         ));
+        if (snap != null && snap.isCacheHit() && snap.originalTotalNanos() >= 0) {
+            sb.append(String.format(
+                Locale.US,
+                " · Historical Fresh Compile: %.3f ms",
+                snap.originalTotalNanos() / 1_000_000.0
+            ));
+        }
         perfSummaryLabel.setText(sb.toString());
 
         if (res.accelerationReport() != null && res.accelerationReport().supported()) {
             CacheStatistics cs = res.accelerationReport().cacheStatistics();
             cacheStatsLabel.setText(
                 "Cache Hit: " + (cs.cacheHit() != null ? cs.cacheHit() : "Unavailable")
+                    + " · Hits/Misses: " + (cs.hitCount() != null ? cs.hitCount() : "-") + "/" + (cs.missCount() != null ? cs.missCount() : "-")
                     + " · Hit Rate: " + (cs.hitRatePercent() != null ? String.format(Locale.US, "%.1f%%", cs.hitRatePercent()) : "Unavailable")
-                    + " · Cached Artifacts: " + (cs.cachedArtifactCount() != null ? cs.cachedArtifactCount() : "Unavailable")
+                    + " · Cached Entries: " + (cs.cachedArtifactCount() != null ? cs.cachedArtifactCount() : "Unavailable")
                     + (res.accelerationReport().summary().isEmpty() ? "" : " · " + res.accelerationReport().summary())
             );
         } else {
             cacheStatsLabel.setText("Cache Statistics: Unavailable (backend acceleration metrics not reported).");
         }
+
+        if (snap != null && snap.tacInstructionCountBeforeOpt() != null) {
+            structuralMetricsLabel.setText(String.format(
+                Locale.US,
+                "IR & Graph Counts: TAC %d -> %s | Temporaries: %s | CFG Blocks/Edges: %s/%s | Dep Graph Nodes/Edges: %s/%s",
+                snap.tacInstructionCountBeforeOpt(),
+                snap.tacInstructionCountAfterOpt() != null ? snap.tacInstructionCountAfterOpt() : "-",
+                snap.temporaryVariableCount() != null ? snap.temporaryVariableCount() : "-",
+                snap.basicBlockCount() != null ? snap.basicBlockCount() : "-",
+                snap.cfgEdgeCount() != null ? snap.cfgEdgeCount() : "-",
+                snap.dependencyGraphNodeCount() != null ? snap.dependencyGraphNodeCount() : "-",
+                snap.dependencyGraphEdgeCount() != null ? snap.dependencyGraphEdgeCount() : "-"
+            ));
+        } else {
+            structuralMetricsLabel.setText("");
+        }
+
+        renderStageTimingBars(snap, m);
 
         perfChart.getData().clear();
         XYChart.Series<String, Number> historySeries = new XYChart.Series<>();
@@ -474,6 +633,83 @@ public final class DeveloperDockCompilerTabs {
                 stageSeries.getData().add(new XYChart.Data<>(entry.getKey().displayName(), entry.getValue()));
             }
             perfChart.getData().add(stageSeries);
+        }
+
+        List<PerformanceHistoryService.PerformanceRecord> recentRev = new java.util.ArrayList<>();
+        for (int i = hist.size() - 1; i >= Math.max(0, hist.size() - 20); i--) {
+            recentRev.add(hist.get(i));
+        }
+        perfHistoryRows.setAll(recentRev);
+    }
+
+    private void renderStageTimingBars(CompilerStageMetricsSnapshot snap, CompilationMetrics metrics) {
+        stageBarsBox.getChildren().clear();
+        if (snap != null && snap.isCacheHit()) {
+            double lookupMs = snap.cacheLookupNanos() >= 0
+                ? snap.cacheLookupNanos() / 1_000_000.0
+                : metrics.editorMeasuredTotalMs();
+            double origMs = snap.originalTotalNanos() >= 0
+                ? snap.originalTotalNanos() / 1_000_000.0
+                : lookupMs;
+            Label hitNote = new Label(String.format(
+                Locale.US,
+                "Cache HIT — compiler pipeline stages did not re-execute (cache lookup: %.3f ms; historical fresh compile: %.3f ms).",
+                lookupMs, origMs
+            ));
+            hitNote.getStyleClass().add("empty-state-body");
+            hitNote.setWrapText(true);
+            stageBarsBox.getChildren().add(hitNote);
+            return;
+        }
+        Map<String, Long> nanosMap = snap != null ? snap.stageNanos() : Map.of();
+        if (nanosMap.isEmpty()) {
+            Label empty = new Label("No granular compiler stage nanosecond timings for this run.");
+            empty.getStyleClass().add("empty-state-body");
+            stageBarsBox.getChildren().add(empty);
+            return;
+        }
+        long maxNanos = nanosMap.values().stream().mapToLong(Long::longValue).max().orElse(1L);
+        if (maxNanos <= 0L) {
+            maxNanos = 1L;
+        }
+        for (Map.Entry<String, Long> e : nanosMap.entrySet()) {
+            long ns = Math.max(0L, e.getValue());
+            Label stageLbl = new Label(e.getKey());
+            stageLbl.setMinWidth(155);
+            stageLbl.getStyleClass().add("empty-state-body");
+
+            ProgressBar bar = new ProgressBar(Math.max(0.02, (double) ns / (double) maxNanos));
+            bar.getStyleClass().add("ext-progress-bar");
+            bar.setPrefWidth(220);
+            HBox.setHgrow(bar, Priority.ALWAYS);
+
+            Label valLbl = new Label(String.format(Locale.US, "%.3f ms", ns / 1_000_000.0));
+            valLbl.setMinWidth(75);
+            valLbl.setAlignment(Pos.CENTER_RIGHT);
+            valLbl.getStyleClass().add("empty-state-body");
+
+            HBox row = new HBox(8, stageLbl, bar, valLbl);
+            row.setAlignment(Pos.CENTER_LEFT);
+            stageBarsBox.getChildren().add(row);
+        }
+    }
+
+    private void exportMetricsSnapshotJson() {
+        if (latestStageSnapshot == null || latestStageSnapshot.formattedJson().isEmpty()) {
+            return;
+        }
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Export Structured CompilationMetrics JSON");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON (*.json)", "*.json"));
+        File chosen = fc.showSaveDialog(performanceRoot.getScene() != null
+            ? performanceRoot.getScene().getWindow() : null);
+        if (chosen != null) {
+            try {
+                Files.writeString(chosen.toPath(), latestStageSnapshot.formattedJson(), StandardCharsets.UTF_8);
+                notifications.notify(NotificationService.Level.SUCCESS, "Exported metrics JSON to " + chosen.getName());
+            } catch (IOException ex) {
+                notifications.notify(NotificationService.Level.ERROR, "Metrics export failed: " + ex.getMessage());
+            }
         }
     }
 
