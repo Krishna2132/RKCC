@@ -1583,6 +1583,24 @@
     -fx-pref-height: 5px;
 }
 
+.stage-timing-bar {
+    -fx-accent: -rkcc-accent-primary;
+    -fx-pref-height: 9px;
+    -fx-min-height: 9px;
+}
+
+.stage-timing-bar > .track {
+    -fx-background-color: #161822;
+    -fx-background-radius: 4;
+    -fx-background-insets: 0;
+}
+
+.stage-timing-bar > .bar {
+    -fx-background-color: #9A7BFF;
+    -fx-background-radius: 4;
+    -fx-background-insets: 0;
+}
+
 /* Milestone 06B Compiler Integration Styling */
 .compiler-toolbar {
     -fx-background-color: -rkcc-bg-sidebar;

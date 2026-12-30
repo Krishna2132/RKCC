@@ -3,6 +3,7 @@ package rkcc.studio.compiler.benchmark;
 import rkcc.compiler.cache.CacheStats;
 import rkcc.compiler.metrics.CacheStatus;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -37,7 +38,7 @@ public record CompilerStageMetricsSnapshot(
 
     public CompilerStageMetricsSnapshot {
         cacheStatus = cacheStatus == null ? CacheStatus.NOT_USED : cacheStatus;
-        stageNanos = stageNanos == null ? Map.of() : Map.copyOf(new LinkedHashMap<>(stageNanos));
+        stageNanos = stageNanos == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(stageNanos));
         formattedTable = formattedTable == null ? "" : formattedTable;
         formattedJson = formattedJson == null ? "" : formattedJson;
     }

@@ -678,8 +678,8 @@ public final class DeveloperDockCompilerTabs {
             stageLbl.setMinWidth(155);
             stageLbl.getStyleClass().add("empty-state-body");
 
-            ProgressBar bar = new ProgressBar(Math.max(0.02, (double) ns / (double) maxNanos));
-            bar.getStyleClass().add("ext-progress-bar");
+            ProgressBar bar = new ProgressBar(Math.max(0.03, (double) ns / (double) maxNanos));
+            bar.getStyleClass().add("stage-timing-bar");
             bar.setPrefWidth(220);
             HBox.setHgrow(bar, Priority.ALWAYS);
 
