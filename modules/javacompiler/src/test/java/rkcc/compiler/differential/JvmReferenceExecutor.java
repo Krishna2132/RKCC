@@ -194,9 +194,14 @@ public final class JvmReferenceExecutor {
                         .append(outVar.name())
                         .append("));\n");
             } else {
-                String expr = outVar.kind() == DifferentialTestCase.VariableKind.CHAR
-                        ? "((int) " + outVar.name() + ")"
-                        : outVar.name();
+                String expr;
+                if (outVar.kind() == DifferentialTestCase.VariableKind.CHAR) {
+                    expr = "((int) " + outVar.name() + ")";
+                } else if (outVar.kind() == DifferentialTestCase.VariableKind.BOOLEAN) {
+                    expr = "(" + outVar.name() + " ? 1 : 0)";
+                } else {
+                    expr = outVar.name();
+                }
                 wrapped.append("    System.out.println(\"")
                         .append(outVar.name())
                         .append("=\" + ")

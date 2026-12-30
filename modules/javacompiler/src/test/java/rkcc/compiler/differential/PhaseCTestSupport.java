@@ -79,6 +79,72 @@ public final class PhaseCTestSupport {
         }
 
         recordTrackerRow(category, result, canExecuteNative);
+        recordTrackerRow(category, result, canExecuteNative);
+        return result;
+    }
+
+    /**
+     * Verifies control-flow / boolean programs under Default -O0 and Default -O1 against JVM
+     * reference execution, while asserting structured IR_GENERATION rejection under TAC.
+     */
+    public static DifferentialComparisonResult verifyDefaultControlFlowCase(
+            String category,
+            DifferentialTestCase testCase,
+            Path workDir) throws IOException {
+        List<CompilerConfiguration> defaultConfigs = List.of(
+                CompilerConfiguration.DEFAULT_O0,
+                CompilerConfiguration.DEFAULT_O1);
+        DifferentialComparisonResult result = RUNNER.verify(testCase, defaultConfigs, workDir, FAILURE_REPORT_DIR);
+
+        assertEquals(
+                DifferentialStatus.PASS,
+                result.referenceResult().status(),
+                () -> testCase.id() + " JVM reference failed:\n"
+                        + result.referenceResult().javacStderr() + "\n" + result.referenceResult().stderr());
+
+        for (CompilerConfiguration cfg : defaultConfigs) {
+            BackendExecutionRecord rec = result.backendResults().get(cfg);
+            assertTrue(rec.rkccCompiled(), () -> testCase.id() + " failed RKCC compilation under " + cfg
+                    + "\n" + rec.diagnosticsSummary());
+            assertFalse(rec.assembly().isBlank(), () -> testCase.id() + " produced empty assembly under " + cfg);
+        }
+
+        if (NativeTestPreconditions.isStrictMode()) {
+            NativeTestPreconditions.requireOrAssume(TOOLCHAIN);
+        }
+
+        boolean canExecuteNative = TOOLCHAIN.available() && (!testCase.usesFloatingPoint() || TOOLCHAIN.supportsLibcMath());
+        if (canExecuteNative) {
+            assertEquals(
+                    DifferentialStatus.PASS,
+                    result.overallStatus(),
+                    () -> testCase.id() + " [" + category + "] failed Default -O0/-O1 differential verification:\n"
+                            + new DifferentialReportWriter().formatTextReport(result));
+        } else {
+            for (CompilerConfiguration cfg : defaultConfigs) {
+                assertEquals(
+                        DifferentialStatus.ENVIRONMENT_UNAVAILABLE,
+                        result.backendResults().get(cfg).status(),
+                        () -> testCase.id() + " expected ENVIRONMENT_UNAVAILABLE on " + cfg + " without toolchain");
+            }
+        }
+
+        // Explicitly verify that requesting TAC on unsupported control-flow/boolean constructs
+        // produces a structured IR_GENERATION / GEN_UNSUPPORTED_OPERATION diagnostic.
+        for (CompilerConfiguration tacCfg : List.of(CompilerConfiguration.TAC_O0, CompilerConfiguration.TAC_O1)) {
+            CompilationResult tacRejected = PIPELINE.compile(tacCfg.toCompilationRequest(testCase.id() + ".java", testCase.source()));
+            assertFalse(tacRejected.success(), () -> testCase.id() + " should fail cleanly under " + tacCfg);
+            assertEquals(
+                    rkcc.compiler.integration.CompilationStage.IR_GENERATION,
+                    tacRejected.failedStage().orElseThrow(),
+                    () -> testCase.id() + " wrong failedStage under " + tacCfg);
+            assertEquals(
+                    rkcc.compiler.diagnostics.DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
+                    tacRejected.diagnostics().get(0).code(),
+                    () -> testCase.id() + " expected GEN_UNSUPPORTED_OPERATION under " + tacCfg);
+        }
+
+        recordTrackerRow(category, result, canExecuteNative);
         return result;
     }
 
@@ -110,6 +176,11 @@ public final class PhaseCTestSupport {
         }
     }
 
+    private static String statusName(Map<CompilerConfiguration, BackendExecutionRecord> b, CompilerConfiguration cfg) {
+        BackendExecutionRecord rec = b.get(cfg);
+        return rec == null ? "UNSUPPORTED_TAC" : rec.status().name();
+    }
+
     private static void recordTrackerRow(
             String category,
             DifferentialComparisonResult res,
@@ -137,10 +208,10 @@ public final class PhaseCTestSupport {
                         csv(category),
                         csv(res.testCase().source().replace("\r\n", "\n").replace("\n", " ")),
                         csv(jvmOut),
-                        csv(b.get(CompilerConfiguration.DEFAULT_O0).status().name()),
-                        csv(b.get(CompilerConfiguration.DEFAULT_O1).status().name()),
-                        csv(b.get(CompilerConfiguration.TAC_O0).status().name()),
-                        csv(b.get(CompilerConfiguration.TAC_O1).status().name()),
+                        csv(statusName(b, CompilerConfiguration.DEFAULT_O0)),
+                        csv(statusName(b, CompilerConfiguration.DEFAULT_O1)),
+                        csv(statusName(b, CompilerConfiguration.TAC_O0)),
+                        csv(statusName(b, CompilerConfiguration.TAC_O1)),
                         csv(res.overallStatus().name()),
                         csv(""),
                         csv(res.gitCommitSha()),

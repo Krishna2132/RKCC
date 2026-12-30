@@ -24,7 +24,8 @@ public record DifferentialTestCase(
         INT,
         LONG,
         FLOAT,
-        DOUBLE;
+        DOUBLE,
+        BOOLEAN;
 
         public boolean isFloatingPoint() {
             return this == FLOAT || this == DOUBLE;
@@ -65,6 +66,10 @@ public record DifferentialTestCase(
 
         public static OutputVar ofDouble(String name) {
             return new OutputVar(name, VariableKind.DOUBLE);
+        }
+
+        public static OutputVar ofBoolean(String name) {
+            return new OutputVar(name, VariableKind.BOOLEAN);
         }
     }
 
