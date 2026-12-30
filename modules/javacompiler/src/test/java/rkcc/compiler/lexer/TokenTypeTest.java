@@ -58,6 +58,18 @@ class TokenTypeTest {
     }
 
     @Test
+    void recognizesConditionalKeywords() {
+        assertEquals(Optional.of(TokenType.IF), TokenType.fromKeyword("if"));
+        assertEquals(Optional.of(TokenType.ELSE), TokenType.fromKeyword("else"));
+        assertEquals(Optional.of(TokenType.WHILE), TokenType.fromKeyword("while"));
+        assertEquals(Optional.of(TokenType.FOR), TokenType.fromKeyword("for"));
+        assertEquals("CONTROL_KEYWORD", TokenType.IF.category().name());
+        assertEquals("CONTROL_KEYWORD", TokenType.ELSE.category().name());
+        assertEquals("CONTROL_KEYWORD", TokenType.WHILE.category().name());
+        assertEquals("CONTROL_KEYWORD", TokenType.FOR.category().name());
+    }
+
+    @Test
     void coversArithmeticAssignmentBitwiseComparisonLogicalAndPunctuationTokens() {
         assertTrue(TokenType.PLUS.isArithmeticOperator());
         assertTrue(TokenType.MINUS.isArithmeticOperator());
@@ -108,6 +120,8 @@ class TokenTypeTest {
 
         assertEquals("++", TokenType.INCREMENT.fixedLexeme().orElseThrow());
         assertEquals("--", TokenType.DECREMENT.fixedLexeme().orElseThrow());
+        assertEquals("break", TokenType.BREAK.fixedLexeme().orElseThrow());
+        assertEquals("continue", TokenType.CONTINUE.fixedLexeme().orElseThrow());
         assertEquals("(", TokenType.LEFT_PAREN.fixedLexeme().orElseThrow());
         assertEquals(")", TokenType.RIGHT_PAREN.fixedLexeme().orElseThrow());
         assertEquals("{", TokenType.LEFT_BRACE.fixedLexeme().orElseThrow());

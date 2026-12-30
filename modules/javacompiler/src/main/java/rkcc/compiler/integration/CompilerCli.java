@@ -24,6 +24,7 @@ import rkcc.compiler.lexer.Token;
 import rkcc.compiler.semantic.SemanticAnalysisResult;
 import rkcc.compiler.semantic.Symbol;
 import rkcc.compiler.types.FloatingPointType;
+import rkcc.compiler.types.NumericType;
 
 /**
  * Command-line interface for the integrated RKCC JavaCompiler.
@@ -301,9 +302,12 @@ public final class CompilerCli {
                 String ieeePrecision = sym.type() instanceof FloatingPointType fp
                         ? ", mantissa=" + fp.significandPrecisionBits() + "-bit"
                         : "";
+                int bitWidth = sym.type() instanceof NumericType numeric
+                        ? numeric.bitWidth()
+                        : sym.type().byteSize() * Byte.SIZE;
                 out.println("  " + sym.name()
                         + " : " + sym.type().typeName()
-                        + " (width=" + sym.type().bitWidth() + "-bit"
+                        + " (width=" + bitWidth + "-bit"
                         + ", signed=" + sym.type().isSigned()
                         + ieeePrecision
                         + ", scope=" + sym.scopeDepth()
@@ -317,6 +321,26 @@ public final class CompilerCli {
     private static void printTargetInfo(PrintStream out) {
         out.println("Backend Target: " + X86AssemblyGenerator.TARGET_NAME
                 + " (Linux x86-64 ELF64, NASM syntax, integer syscalls / SSE2 + libc for float & double)");
+    }
+
+    /**
+     * Formats one diagnostic in the familiar {@code file:line:column: severity [code] message} form.
+     */
+    public static String formatDiagnosticLine(String sourceName, Diagnostic diagnostic) {
+        if (sourceName == null || sourceName.isBlank()) {
+            throw new IllegalArgumentException("sourceName must not be blank");
+        }
+        if (diagnostic == null) {
+            throw new IllegalArgumentException("diagnostic must not be null");
+        }
+        StringBuilder out = new StringBuilder(sourceName);
+        diagnostic.location().ifPresent(location ->
+                out.append(':').append(location.line()).append(':').append(location.column()));
+        out.append(": ")
+                .append(diagnostic.severity().name().toLowerCase())
+                .append(" [").append(diagnostic.code().code()).append("] ")
+                .append(diagnostic.message());
+        return out.toString();
     }
 
     private static void printUsage(PrintStream stream) {

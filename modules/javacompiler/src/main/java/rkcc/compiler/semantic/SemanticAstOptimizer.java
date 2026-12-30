@@ -55,6 +55,9 @@ public final class SemanticAstOptimizer {
     public OptimizedProgram optimize(SemanticNode root, TypedAst baseTypedAst) {
         Objects.requireNonNull(root, "root must not be null");
         TypedAst safeBase = baseTypedAst == null ? new TypedAst(Map.of()) : baseTypedAst;
+        if (!rkcc.compiler.ir.AstToTacGenerator.supports(root)) {
+            return new OptimizedProgram(root, safeBase);
+        }
         Context ctx = new Context(safeBase);
 
         SemanticNode folded = optimizeStatement(root, ctx, true);

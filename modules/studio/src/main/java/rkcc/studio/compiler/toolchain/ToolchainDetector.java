@@ -109,6 +109,31 @@ public final class ToolchainDetector {
         List<Path> candidates = new ArrayList<>();
         if (!cfg.rkccCompilerLocation().isEmpty()) {
             candidates.add(Path.of(cfg.rkccCompilerLocation()));
+        } else {
+            // Bundled in-process CompilerPipeline + CompilationCache is always preferred unless an external path is set
+            try {
+                Class<?> pipelineClass = Class.forName("rkcc.compiler.integration.CompilerPipeline", false,
+                    ToolchainDetector.class.getClassLoader());
+                Path codeLocation = null;
+                try {
+                    var src = pipelineClass.getProtectionDomain().getCodeSource();
+                    if (src != null && src.getLocation() != null) {
+                        codeLocation = Path.of(src.getLocation().toURI()).toAbsolutePath().normalize();
+                    }
+                } catch (Exception ignored) {
+                }
+                return new ToolStatus(
+                    "rkcc-java",
+                    "RKCC Java Compiler",
+                    codeLocation,
+                    "In-Process (0.1.0-SNAPSHOT)",
+                    true,
+                    "Linux x86-64 (ELF64 / NASM)",
+                    "Bundled in-process CompilerPipeline + CompilationCache ready.",
+                    ""
+                );
+            } catch (ClassNotFoundException ignored) {
+            }
         }
         if (workspaceRoot != null) {
             candidates.add(workspaceRoot.resolve("modules/javacompiler"));

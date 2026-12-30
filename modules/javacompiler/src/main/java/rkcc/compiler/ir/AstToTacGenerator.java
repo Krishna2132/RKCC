@@ -44,6 +44,56 @@ public final class AstToTacGenerator {
         return generate(program, analysis == null ? null : analysis.typedAst(), sourceName);
     }
 
+    public static boolean supports(SemanticNode node) {
+        if (node == null) {
+            return false;
+        }
+        return switch (node.kind()) {
+            case PROGRAM, BLOCK, EXPRESSION_STATEMENT -> {
+                for (SemanticNode child : node.children()) {
+                    if (!supports(child)) {
+                        yield false;
+                    }
+                }
+                yield true;
+            }
+            case VARIABLE_DECLARATION -> {
+                if (NumericTypePromotion.resolve(node.typeName()).isEmpty()) {
+                    yield false;
+                }
+                for (SemanticNode child : node.children()) {
+                    if (!supports(child)) {
+                        yield false;
+                    }
+                }
+                yield true;
+            }
+            case ASSIGNMENT -> node.children().size() == 1 && supports(node.child(0));
+            case INTEGER_LITERAL, CHARACTER_LITERAL, FLOATING_LITERAL, IDENTIFIER -> true;
+            case UNARY_EXPRESSION -> {
+                String op = node.operator();
+                yield ("+".equals(op) || "-".equals(op) || "~".equals(op))
+                        && node.children().size() == 1
+                        && supports(node.child(0));
+            }
+            case BINARY_EXPRESSION -> {
+                String op = node.operator();
+                boolean opSupported = "+".equals(op) || "-".equals(op) || "*".equals(op)
+                        || "/".equals(op) || "%".equals(op) || "&".equals(op)
+                        || "|".equals(op) || "^".equals(op) || "<<".equals(op)
+                        || ">>".equals(op) || ">>>".equals(op);
+                yield opSupported
+                        && node.children().size() == 2
+                        && supports(node.child(0))
+                        && supports(node.child(1));
+            }
+            case CAST_EXPRESSION -> NumericTypePromotion.resolve(node.typeName()).isPresent()
+                    && node.children().size() == 1
+                    && supports(node.child(0));
+            default -> false;
+        };
+    }
+
     public TacProgram generate(SemanticNode program, TypedAst typedAst, String sourceName) {
         Objects.requireNonNull(program, "program must not be null");
         Session session = new Session(typedAst);

@@ -10,10 +10,10 @@ import rkcc.studio.commands.CommandRegistry;
 import rkcc.studio.editor.DocumentModel;
 import rkcc.studio.editor.SearchEngine;
 import rkcc.studio.settings.EditorPreferences;
+import rkcc.studio.ui.JavaFxTestToolkit;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,19 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StudioUiSurfaceTest {
 
-    private static final AtomicBoolean TOOLKIT_STARTED = new AtomicBoolean(false);
-
     @BeforeAll
     static void startJavaFxToolkit() throws Exception {
-        if (TOOLKIT_STARTED.compareAndSet(false, true)) {
-            CompletableFuture<Void> ready = new CompletableFuture<>();
-            try {
-                Platform.startup(() -> ready.complete(null));
-            } catch (IllegalStateException alreadyRunning) {
-                ready.complete(null);
-            }
-            ready.get(10, TimeUnit.SECONDS);
-        }
+        JavaFxTestToolkit.ensureStarted();
     }
 
     @Test

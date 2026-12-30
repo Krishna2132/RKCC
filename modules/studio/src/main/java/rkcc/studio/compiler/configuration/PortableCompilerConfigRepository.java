@@ -69,12 +69,14 @@ public final class PortableCompilerConfigRepository {
         accel.put("parallelEnabled", config.acceleration().parallelEnabled());
         accel.put("workerCount", config.acceleration().workerCount());
         accel.put("stageProfilingEnabled", config.acceleration().stageProfilingEnabled());
+        accel.put("nativeBuildCacheEnabled", config.acceleration().nativeBuildCacheEnabled());
 
         ObjectNode opt = root.putObject("optimization");
         opt.put("enabled", config.optimization().enabled());
         opt.put("level", config.optimization().level().name());
         opt.set("selectedPassIds", toArray(config.optimization().selectedPassIds()));
         opt.put("requestReport", config.optimization().requestReport());
+        opt.put("useTacBackend", config.optimization().useTacBackend());
 
         MAPPER.writeValue(workspaceRoot.resolve(PORTABLE_FILENAME).toFile(), root);
     }
@@ -111,12 +113,14 @@ public final class PortableCompilerConfigRepository {
         accel.put("cacheDirectory", config.acceleration().cacheDirectory() != null
             ? config.acceleration().cacheDirectory().toString() : "");
         accel.put("stageProfilingEnabled", config.acceleration().stageProfilingEnabled());
+        accel.put("nativeBuildCacheEnabled", config.acceleration().nativeBuildCacheEnabled());
 
         ObjectNode opt = root.putObject("optimization");
         opt.put("enabled", config.optimization().enabled());
         opt.put("level", config.optimization().level().name());
         opt.set("selectedPassIds", toArray(config.optimization().selectedPassIds()));
         opt.put("requestReport", config.optimization().requestReport());
+        opt.put("useTacBackend", config.optimization().useTacBackend());
 
         MAPPER.writeValue(target.toFile(), root);
     }
@@ -168,7 +172,9 @@ public final class PortableCompilerConfigRepository {
                 accelNode.path("parallelEnabled").asBoolean(base.acceleration().parallelEnabled()),
                 accelNode.path("workerCount").asInt(base.acceleration().workerCount()),
                 cacheDir,
-                accelNode.path("stageProfilingEnabled").asBoolean(base.acceleration().stageProfilingEnabled())
+                accelNode.path("stageProfilingEnabled").asBoolean(base.acceleration().stageProfilingEnabled()),
+                false,
+                accelNode.path("nativeBuildCacheEnabled").asBoolean(base.acceleration().nativeBuildCacheEnabled())
             )
             : base.acceleration();
 
@@ -178,7 +184,8 @@ public final class PortableCompilerConfigRepository {
                 optNode.path("enabled").asBoolean(base.optimization().enabled()),
                 OptimizationLevel.parseOrDefault(optNode.path("level").asText(""), base.optimization().level()),
                 optNode.has("selectedPassIds") ? stringList(optNode.get("selectedPassIds")) : base.optimization().selectedPassIds(),
-                optNode.path("requestReport").asBoolean(base.optimization().requestReport())
+                optNode.path("requestReport").asBoolean(base.optimization().requestReport()),
+                optNode.path("useTacBackend").asBoolean(base.optimization().useTacBackend())
             )
             : base.optimization();
 

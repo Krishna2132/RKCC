@@ -4,6 +4,7 @@ import rkcc.studio.compiler.acceleration.AccelerationConfiguration;
 import rkcc.studio.compiler.capabilities.TargetPlatform;
 import rkcc.studio.compiler.configuration.CompilerConfiguration;
 import rkcc.studio.compiler.optimization.OptimizationConfiguration;
+import rkcc.studio.editor.DocumentModel;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -11,7 +12,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Immutable request describing a single compiler invocation bound to an explicit build ID.
+ * Immutable request describing a single compiler invocation bound to an explicit build ID,
+ * optional active document identity/revision, and optional in-memory source snapshot.
  */
 public record CompilationRequest(
     String buildId,
@@ -24,8 +26,44 @@ public record CompilationRequest(
     AccelerationConfiguration accelerationOverride,
     OptimizationConfiguration optimizationOverride,
     boolean requestNativeBuild,
-    boolean benchmarkMode
+    boolean benchmarkMode,
+    UUID documentId,
+    long documentRevision,
+    String sourceSnapshot,
+    String sourceSnapshotHash
 ) {
+
+    public CompilationRequest(
+        String buildId,
+        String providerId,
+        Path sourceFile,
+        Path workspaceRoot,
+        Path buildDirectory,
+        TargetPlatform targetPlatform,
+        CompilerConfiguration configuration,
+        AccelerationConfiguration accelerationOverride,
+        OptimizationConfiguration optimizationOverride,
+        boolean requestNativeBuild,
+        boolean benchmarkMode
+    ) {
+        this(
+            buildId,
+            providerId,
+            sourceFile,
+            workspaceRoot,
+            buildDirectory,
+            targetPlatform,
+            configuration,
+            accelerationOverride,
+            optimizationOverride,
+            requestNativeBuild,
+            benchmarkMode,
+            null,
+            0L,
+            null,
+            ""
+        );
+    }
 
     public CompilationRequest {
         buildId = (buildId == null || buildId.isBlank()) ? UUID.randomUUID().toString() : buildId;
@@ -40,6 +78,32 @@ public record CompilationRequest(
             ? accelerationOverride : configuration.acceleration();
         optimizationOverride = optimizationOverride != null
             ? optimizationOverride : configuration.optimization();
+        documentRevision = Math.max(0L, documentRevision);
+        if (sourceSnapshot != null && (sourceSnapshotHash == null || sourceSnapshotHash.isBlank())) {
+            sourceSnapshotHash = DocumentModel.sha256Hex(sourceSnapshot);
+        } else {
+            sourceSnapshotHash = sourceSnapshotHash == null ? "" : sourceSnapshotHash.trim();
+        }
+    }
+
+    public CompilationRequest withDocumentSnapshot(UUID docId, long docRevision, String snapshot) {
+        return new CompilationRequest(
+            buildId,
+            providerId,
+            sourceFile,
+            workspaceRoot,
+            buildDirectory,
+            targetPlatform,
+            configuration,
+            accelerationOverride,
+            optimizationOverride,
+            requestNativeBuild,
+            benchmarkMode,
+            docId,
+            docRevision,
+            snapshot,
+            snapshot != null ? DocumentModel.sha256Hex(snapshot) : sourceSnapshotHash
+        );
     }
 
     public static CompilationRequest create(

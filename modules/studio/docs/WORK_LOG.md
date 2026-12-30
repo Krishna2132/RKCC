@@ -236,4 +236,56 @@
 - **Live Desktop Verification & Visual Audit (`docs/screenshots/milestone-06b/`)**: Verified real JDK compilation/execution, broken-source `javac` diagnostics in `Problems`, real `BoolCompiler` NASM generation in `Compiler Explorer > Assembly`, Schema v1 Contract CLI activation/AST expansion, `Performance` BarChart & `Benchmarks` table, `Extensions Hub` M06 regression, and `1000x650` responsive toolbar wrapping; caught & fixed pre-launch process cancellation race, white table filler header artifacts, collapsed AST initial state, and dock chart spacing before finalizing.
 
 ### Known Limitations & Pending Tasks
-- Upstream `modules/javacompiler` is on `upstream/main` (not force-merged locally); host OS lacks `nasm` and installed WSL distro (assembly works cleanly, ELF64 execution awaits WSL/NASM); Ankit acceleration & Janesh optimization CLI flags stay cleanly capability-gated until compiler branches merge; `LSP4J`, `JGit`, PTY Terminal, Neovim RPC, and Multi-Cursor remain deferred to `M07–M15`.
+- Host OS (prior to Linux/VM verification) lacked `nasm` and installed WSL distro (assembly works cleanly, ELF64 execution runs on Linux/WSL); multi-cursor and `LSP4J`/`JGit`/PTY Terminal remain deferred to `M08–M15`.
+
+---
+
+## Milestone 07 — Production-Grade Open VSX Registry Marketplace Integration
+
+- **Milestone**: 07
+- **Branch**: `krishna/editor-marketplace` (branched from Milestone 06B `7db4ce3`; `krishna/editor-workspace`, `krishna/code-editor`, and PR #3 untouched)
+- **Execution Dates**: `2026-12-17` to `2026-12-18` (Asia/Kolkata, +0530)
+
+### Implemented Features
+1. **Open VSX Registry Domain, HTTP Transport & TTL Disk Cache (`rkcc.studio.marketplace`)**:
+   - Defined `MarketplaceTargetPlatform`, `MarketplaceModels`, `MarketplaceRegistryProvider`, and `MarketplaceCompatibilityHelper`.
+   - Built hardened `MarketplaceHttpClient` (TLS intact, bounded payloads, `429 Retry-After` backoff, HTTPS CDN asset redirect validation while blocking `https->http` downgrades and cross-origin API redirects) and `MarketplaceCacheRepository` (atomic writes under `%LOCALAPPDATA%\RKCCStudio\extensions\marketplace-cache\`, TTL expiration, corrupt purge recovery, offline fallback).
+2. **Streamed VSIX Downloader, Dependency Resolver & Update Checker**:
+   - Implemented `OpenVsxClient` (`/api/-/search`, extension/version/target lookups, README/Changelog/SHA-256 fetching), `VsixDownloadService` (streaming `.part` downloads, ZIP magic check, SHA-256 verification & temp cleanup), and `MarketplaceService` (monotonic search sequence guard, bounded cycle-checked dependency resolution, SemVer update checks).
+   - Extended `EditorPreferences`, `SessionState`, `SessionPersistenceService`, `ServiceRegistry`, `StudioCommands`, `StudioMenuBar`, `SettingsView`, and `MainShell` startup update check and graceful shutdown.
+3. **Midnight Violet Marketplace UI (`rkcc.studio.ui.extensions`, `ExtensionsHubView`)**:
+   - Added `Marketplace` & `Updates` workflows into `ExtensionsHubView` (`MarketplaceCardListCell`, `MarketplaceDetailsPane`, script-free `MarketplaceMarkdownRenderer`, bounded raster-only `MarketplaceIconLoader`, SHA-256 + dependency confirmation inside `ExtensionInstallationPreviewDialog`).
+
+### Testing & Live Verification Results
+- **Java Maven Verification (`mvn -o -f modules/studio/pom.xml clean verify`)**: **Passed** (`86` tests run across `33` test classes, `0` failures, `0` errors, `0` skipped — includes `OpenVsxClientAndCacheTest`, `VsixDownloadAndMarketplaceInstallTest`, and `MarketplaceUiAndSecurityTest`).
+- **Python Capture Suite (`python -m unittest discover -s modules/studio/scripts -v`)**: **Passed** (`6` tests in `0.48s`, `0` failures, `0` errors).
+- **Live Open VSX Check (`https://open-vsx.org`) & Screenshots (`docs/screenshots/milestone-07/`)**: Queried `25,380` live extensions, rendered official PNG icons and Prettier Markdown README cleanly, downloaded & SHA-256-verified `dracula-theme.theme-dracula@2.25.1` (`483,084` bytes), activated `Dracula` themes live, checked updates (`0` pending), and fixed CDN cross-origin asset redirects, `.ext-card-title-match` contrast, `-rkcc-bg-sidebar` footer token, and `Version:`/`Target:` label wrapping via visual screenshot audit.
+
+### Known Limitations & Pending Tasks
+- Declarative-only execution remains enforced; JS Extension Host, Oniguruma TextMate execution, `LSP4J`, `DAP`, `JGit`, PTY Terminal, Neovim RPC, and Multi-Cursor remain honestly deferred to `M08–M15`.
+
+---
+
+## Milestone 07 — UI Polish, Navigation, Diagnostics & Responsiveness
+
+- **Milestone**: 07
+- **Branch**: `riya/studio-ux`
+- **Start Time**: `2026-12-01T00:58:07+05:30`
+- **End Time**: `2026-12-21T11:56:41+05:30`
+
+### Implemented Features
+1. Header filename and unsaved indicator, Exit Full Screen button, `F11`, CSS warning fix.
+2. `NavigationHistory` (with `NavigationHistoryTest`), `Alt+Left/Right`, Go menu wiring.
+3. Go to Symbol (`StructureNavigator`, `SymbolPickerOverlay`).
+4. Inline diagnostics and hover tooltips (`DiagnosticMarkerHelper`, `StyleSpanMerger`, `RichTextEditorSurface`).
+5. Toast notifications, Copy Diagnostic, empty states, toolchain hint.
+6. Keyboard Shortcuts overlay, Welcome quick-start, tab Close Saved, tooltips and middle-click close.
+7. Async file loading, search debounce, focus restoration, `1000x650` layout fixes.
+
+### Testing & Verification Results
+- `mvn clean verify`: **Passed** (`117` tests, `34` test classes, `0` failures, `0` errors, `0` skipped, total time `01:20 min`) at `2026-12-21T11:56:25+05:30`.
+- `git diff --check`: clean.
+- Desktop verification at `1440x900`, maximized, `1000x650` and full screen; screenshots in `docs/screenshots/milestone-07/`.
+
+### Known Limitations
+- Same as the Pending list in `PROGRESS.md`.

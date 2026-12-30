@@ -50,6 +50,9 @@ public final class StudioMenuBar extends MenuBar {
     private final MenuItem saveAllItem;
     private final MenuItem closeEditorItem;
     private final MenuItem closeFolderItem;
+    private final MenuItem navBackItem;
+    private final MenuItem navForwardItem;
+    private final MenuItem goToSymbolItem;
 
     public StudioMenuBar(
         CommandRegistry commands,
@@ -72,12 +75,16 @@ public final class StudioMenuBar extends MenuBar {
         this.closeEditorItem = commandItem("Close Editor", StudioCommands.CLOSE_EDITOR);
         this.closeFolderItem = commandItem("Close Folder", StudioCommands.CLOSE_FOLDER);
 
+
         this.undoItem = commandItem("Undo", StudioCommands.UNDO);
         this.redoItem = commandItem("Redo", StudioCommands.REDO);
         this.cutItem = commandItem("Cut", StudioCommands.CUT);
         this.copyItem = commandItem("Copy", StudioCommands.COPY);
         this.pasteItem = commandItem("Paste", StudioCommands.PASTE);
         this.selectAllItem = commandItem("Select All", StudioCommands.SELECT_ALL);
+        this.navBackItem = commandItem("Navigate Back", StudioCommands.NAVIGATE_BACK);
+        this.navForwardItem = commandItem("Navigate Forward", StudioCommands.NAVIGATE_FORWARD);
+        this.goToSymbolItem = commandItem("Go to Symbol...", StudioCommands.GO_TO_SYMBOL);
 
         getMenus().addAll(
             buildFileMenu(),
@@ -106,6 +113,10 @@ public final class StudioMenuBar extends MenuBar {
         pasteItem.setDisable(!isCommandAvailable(StudioCommands.PASTE));
         selectAllItem.setDisable(!isCommandAvailable(StudioCommands.SELECT_ALL));
 
+        navBackItem.setDisable(!isCommandAvailable(StudioCommands.NAVIGATE_BACK));
+        navForwardItem.setDisable(!isCommandAvailable(StudioCommands.NAVIGATE_FORWARD));
+        goToSymbolItem.setDisable(!isCommandAvailable(StudioCommands.GO_TO_SYMBOL));
+
         autoSaveItem.setSelected(preferences.isAutoSave());
         focusModeItem.setSelected(preferences.isFocusMode());
         fullScreenItem.setSelected(fullScreen);
@@ -117,11 +128,14 @@ public final class StudioMenuBar extends MenuBar {
 
     private Menu buildFileMenu() {
         Menu file = new Menu("File");
+        
         openRecentMenu.setOnShowing(e -> populateRecentMenu());
-
+        populateRecentMenu();
         autoSaveItem.setSelected(preferences.isAutoSave());
         autoSaveItem.setOnAction(e -> commands.execute(StudioCommands.TOGGLE_AUTO_SAVE));
 
+        MenuItem openFolderItem = commandItem("Open Folder...", StudioCommands.OPEN_FOLDER);
+        openFolderItem.setText("Open Folder...  (Ctrl+K, Ctrl+O)");
         MenuItem saveAllCustom = saveAllItem;
         saveAllCustom.setAccelerator(null);
         saveAllCustom.setText("Save All  (Ctrl+K, S)");
@@ -131,7 +145,7 @@ public final class StudioMenuBar extends MenuBar {
             commandItem("New Window", StudioCommands.NEW_WINDOW),
             new SeparatorMenuItem(),
             commandItem("Open File...", StudioCommands.OPEN_FILE),
-            commandItem("Open Folder...", StudioCommands.OPEN_FOLDER),
+            openFolderItem,
             commandItem("Add Folder to Workspace...", StudioCommands.ADD_FOLDER_TO_WORKSPACE),
             openRecentMenu,
             new SeparatorMenuItem(),
@@ -162,7 +176,9 @@ public final class StudioMenuBar extends MenuBar {
             MenuItem item = new MenuItem(entry.displayName() + "  —  " + entry.path());
             item.setGraphic(new FontIcon(
                 entry.kind() == RecentEntry.EntryKind.FOLDER ? Codicons.FOLDER : Codicons.FILE_CODE));
-            item.setOnAction(e -> onOpenRecent.accept(entry));
+              item.setOnAction(e -> {
+                onOpenRecent.accept(entry);
+            });
             openRecentMenu.getItems().add(item);
         }
     }
@@ -181,7 +197,7 @@ public final class StudioMenuBar extends MenuBar {
             commandItem("Find", StudioCommands.FIND),
             commandItem("Replace", StudioCommands.REPLACE),
             commandItem("Find in Files...", StudioCommands.FIND_IN_FILES),
-            pendingItem("Replace in Files", "Milestone 05"),
+            commandItem("Replace in Files...", StudioCommands.REPLACE_IN_FILES),
             new SeparatorMenuItem(),
             commandItem("Toggle Line Comment", StudioCommands.TOGGLE_LINE_COMMENT),
             commandItem("Toggle Block Comment", StudioCommands.TOGGLE_BLOCK_COMMENT),
@@ -274,12 +290,12 @@ public final class StudioMenuBar extends MenuBar {
             commandItem("Go to File...", StudioCommands.GO_TO_FILE),
             commandItem("Go to Line...", StudioCommands.GO_TO_LINE),
             commandItem("Jump to Matching Bracket", StudioCommands.JUMP_TO_BRACKET),
-            pendingItem("Go to Symbol...", "Milestone 05"),
+            goToSymbolItem,
             pendingItem("Go to Definition", "Milestone 05"),
             pendingItem("Go to References", "Milestone 05"),
             new SeparatorMenuItem(),
-            pendingItem("Navigate Back", "Milestone 05"),
-            pendingItem("Navigate Forward", "Milestone 05")
+            navBackItem,
+            navForwardItem
         );
         return go;
     }
@@ -321,6 +337,10 @@ public final class StudioMenuBar extends MenuBar {
     private Menu buildExtensionsMenu() {
         Menu extensions = new Menu("Extensions");
         extensions.getItems().addAll(
+            commandItem("Open VSX Marketplace", StudioCommands.EXTENSIONS_MARKETPLACE),
+            commandItem("Check Extension Updates...", StudioCommands.EXTENSIONS_CHECK_UPDATES),
+            commandItem("Available Updates", StudioCommands.EXTENSIONS_UPDATES),
+            new SeparatorMenuItem(),
             commandItem("Install from VSIX...", StudioCommands.EXTENSIONS_INSTALL_VSIX),
             commandItem("Import Local Extension...", StudioCommands.EXTENSIONS_IMPORT_LOCAL),
             commandItem("Inspect VSIX Package (Read-Only)...", StudioCommands.EXTENSIONS_INSPECT_VSIX),
@@ -337,6 +357,7 @@ public final class StudioMenuBar extends MenuBar {
             new SeparatorMenuItem(),
             commandItem("Manage Extension Themes...", StudioCommands.EXTENSIONS_MANAGE_THEMES),
             commandItem("Open Extension Storage Folder", StudioCommands.EXTENSIONS_OPEN_DIRECTORY),
+            commandItem("Clear Marketplace Cache", StudioCommands.EXTENSIONS_CLEAR_MARKETPLACE_CACHE),
             commandItem("Open Extension Settings", StudioCommands.EXTENSIONS_SETTINGS),
             commandItem("Manage Extensions", StudioCommands.OPEN_EXTENSIONS)
         );

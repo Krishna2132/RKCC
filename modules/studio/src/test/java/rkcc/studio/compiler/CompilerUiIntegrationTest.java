@@ -36,6 +36,7 @@ import rkcc.studio.compiler.optimization.OptimizationReport;
 import rkcc.studio.compiler.provider.CompilerProviderRegistry;
 import rkcc.studio.compiler.toolchain.ToolchainDetector;
 import rkcc.studio.services.NotificationService;
+import rkcc.studio.ui.JavaFxTestToolkit;
 import rkcc.studio.ui.compiler.CompilerExplorerPane;
 import rkcc.studio.ui.compiler.CompilerToolbar;
 import rkcc.studio.ui.compiler.DeveloperDockCompilerTabs;
@@ -46,7 +47,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,19 +56,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class CompilerUiIntegrationTest {
 
-    private static final AtomicBoolean TOOLKIT_STARTED = new AtomicBoolean(false);
-
     @BeforeAll
     static void startJavaFxToolkit() throws Exception {
-        if (TOOLKIT_STARTED.compareAndSet(false, true)) {
-            CompletableFuture<Void> ready = new CompletableFuture<>();
-            try {
-                Platform.startup(() -> ready.complete(null));
-            } catch (IllegalStateException alreadyRunning) {
-                ready.complete(null);
-            }
-            ready.get(10, TimeUnit.SECONDS);
-        }
+        JavaFxTestToolkit.ensureStarted();
     }
 
     @Test

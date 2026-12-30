@@ -3,6 +3,8 @@ package rkcc.compiler.codegen;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import rkcc.compiler.diagnostics.DiagnosticCode;
 import rkcc.compiler.diagnostics.SourceLocation;
 import rkcc.compiler.semantic.OptimizationLevel;
@@ -10,6 +12,7 @@ import rkcc.compiler.semantic.SemanticNode;
 import rkcc.compiler.semantic.TypedAst;
 import rkcc.compiler.types.FloatingPointLiteralParser;
 import rkcc.compiler.types.FloatingPointType;
+import rkcc.compiler.types.BooleanType;
 import rkcc.compiler.types.IntegerPromotion;
 import rkcc.compiler.types.IntegerType;
 import rkcc.compiler.types.NumericType;
@@ -20,6 +23,7 @@ import rkcc.compiler.types.TypeDescriptor;
 /** Lowers SemanticNode statements and expressions into x86-64 NASM instructions (GP + SSE/SSE2). */
 public class InstructionGenerator {
     private record ExprResult(String register, NumericType type) { }
+    private record LoopLabels(String continueLabel, String breakLabel) { }
 
     private final AssemblyEmitter emitter;
     private final RegisterAllocator registers;
@@ -32,6 +36,7 @@ public class InstructionGenerator {
     private final BitwiseInstructionGenerator bitwise;
     private final FloatingPointInstructionGenerator floating;
     private final OptimizationLevel optimizationLevel;
+    private final Deque<LoopLabels> loopLabels = new ArrayDeque<>();
 
     public InstructionGenerator(
             AssemblyEmitter emitter,
@@ -85,8 +90,31 @@ public class InstructionGenerator {
                     memory.exitScope();
                 }
             }
+            case IF_STATEMENT -> generateIfStatement(node);
+            case WHILE_STATEMENT -> generateWhileStatement(node);
+            case FOR_STATEMENT -> generateForStatement(node);
+            case BREAK_STATEMENT -> {
+                LoopLabels labels = loopLabels.peek();
+                if (labels == null) {
+                    throw new AssemblyException(
+                            DiagnosticCode.SEM_CONTROL_FLOW,
+                            "break statement is only valid inside a loop",
+                            locationOf(node));
+                }
+                emitter.emit("jmp", labels.breakLabel());
+            }
+            case CONTINUE_STATEMENT -> {
+                LoopLabels labels = loopLabels.peek();
+                if (labels == null) {
+                    throw new AssemblyException(
+                            DiagnosticCode.SEM_CONTROL_FLOW,
+                            "continue statement is only valid inside a loop",
+                            locationOf(node));
+                }
+                emitter.emit("jmp", labels.continueLabel());
+            }
             case VARIABLE_DECLARATION -> {
-                NumericType targetType = requireNumericType(node.typeName(), node);
+                TypeDescriptor targetType = requireStorageType(node.typeName(), node);
                 memory.declare(node.name(), targetType);
                 if (!node.children().isEmpty()) {
                     SemanticNode init = node.child(0);
@@ -96,7 +124,7 @@ public class InstructionGenerator {
                 }
             }
             case ASSIGNMENT -> {
-                NumericType targetType = memory.lookupType(node.name());
+                TypeDescriptor targetType = memory.lookupDescriptor(node.name());
                 SemanticNode rhsNode = node.child(0);
                 emitter.comment(node.name() + " = ...");
                 ExprResult rhs = generateExpression(rhsNode);
@@ -115,13 +143,99 @@ public class InstructionGenerator {
         xmmRegisters.assertAllFree();
     }
 
-    private void store(String varName, NumericType targetType, ExprResult rhs) {
-        ExprResult converted = convertValue(rhs, targetType);
-        if (targetType instanceof IntegerType targetInt) {
+    private void generateIfStatement(SemanticNode node) {
+        ExprResult condition = generateExpression(node.child(0));
+        String conditionRegister = RegisterAllocator.reg32(condition.register());
+        emitter.emit("test", conditionRegister, conditionRegister);
+        registers.free(condition.register());
+
+        String elseLabel = emitter.newLabel("if_else");
+        String endLabel = emitter.newLabel("if_end");
+        emitter.emit("jz", elseLabel);
+        generateStatement(node.child(1));
+        if (node.children().size() == 3) {
+            emitter.emit("jmp", endLabel);
+            emitter.label(elseLabel);
+            generateStatement(node.child(2));
+        } else {
+            emitter.label(elseLabel);
+        }
+        emitter.label(endLabel);
+    }
+
+    private void generateWhileStatement(SemanticNode node) {
+        String conditionLabel = emitter.newLabel("while_condition");
+        String endLabel = emitter.newLabel("while_end");
+        emitter.label(conditionLabel);
+        ExprResult condition = generateExpression(node.child(0));
+        String conditionRegister = RegisterAllocator.reg32(condition.register());
+        emitter.emit("test", conditionRegister, conditionRegister);
+        registers.free(condition.register());
+        emitter.emit("jz", endLabel);
+        loopLabels.push(new LoopLabels(conditionLabel, endLabel));
+        try {
+            generateStatement(node.child(1));
+        } finally {
+            loopLabels.pop();
+        }
+        emitter.emit("jmp", conditionLabel);
+        emitter.label(endLabel);
+    }
+
+    private void generateForStatement(SemanticNode node) {
+        memory.enterScope();
+        try {
+            if (node.child(0).kind() != SemanticNode.Kind.EMPTY) {
+                generateStatement(node.child(0));
+            }
+            String conditionLabel = emitter.newLabel("for_condition");
+            String updateLabel = emitter.newLabel("for_update");
+            String endLabel = emitter.newLabel("for_end");
+            emitter.label(conditionLabel);
+            if (node.child(1).kind() != SemanticNode.Kind.EMPTY) {
+                ExprResult condition = generateExpression(node.child(1));
+                String conditionRegister = RegisterAllocator.reg32(condition.register());
+                emitter.emit("test", conditionRegister, conditionRegister);
+                registers.free(condition.register());
+                emitter.emit("jz", endLabel);
+            }
+            loopLabels.push(new LoopLabels(updateLabel, endLabel));
+            try {
+                generateStatement(node.child(3));
+            } finally {
+                loopLabels.pop();
+            }
+            emitter.label(updateLabel);
+            if (node.child(2).kind() != SemanticNode.Kind.EMPTY) {
+                generateStatement(node.child(2));
+            }
+            emitter.emit("jmp", conditionLabel);
+            emitter.label(endLabel);
+        } finally {
+            memory.exitScope();
+        }
+    }
+
+    private void store(String varName, TypeDescriptor targetType, ExprResult rhs) {
+        if (targetType == BooleanType.BOOLEAN) {
+            if (rhs.type() != IntegerType.INT) {
+                freeResult(rhs);
+                throw new AssemblyException(
+                        DiagnosticCode.GEN_INVALID_ASSEMBLY_OPERAND,
+                        "Boolean value must be represented by an integer 0 or 1",
+                        null);
+            }
+            emitter.emit("mov", memory.operand(varName), RegisterAllocator.reg8(rhs.register()));
+            registers.free(rhs.register());
+            return;
+        }
+        NumericType numericTarget = (NumericType) targetType;
+        ExprResult converted = convertValue(rhs, numericTarget);
+        if (numericTarget instanceof IntegerType targetInt) {
             emitter.emit("mov", memory.operand(varName), RegisterAllocator.forType(converted.register(), targetInt));
             registers.free(converted.register());
         } else {
-            floating.storeVariable(memory.operand(varName), (FloatingPointType) targetType, converted.register());
+            floating.storeVariable(memory.operand(varName), (FloatingPointType) numericTarget, converted.register());
             xmmRegisters.free(converted.register());
         }
     }
@@ -130,11 +244,13 @@ public class InstructionGenerator {
         return switch (node.kind()) {
             case INTEGER_LITERAL -> emitIntegerLiteral(node);
             case CHARACTER_LITERAL -> emitCharLiteral(node);
+            case BOOLEAN_LITERAL -> emitBooleanLiteral(node);
             case FLOATING_LITERAL -> emitFloatingLiteral(node);
             case IDENTIFIER -> emitLoad(node.name());
             case UNARY_EXPRESSION -> emitUnary(node);
             case BINARY_EXPRESSION -> emitBinary(node);
             case CAST_EXPRESSION -> emitCast(node);
+            case UPDATE_EXPRESSION -> emitUpdate(node);
             default -> throw new AssemblyException(
                     DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
                     "Unsupported expression kind: " + node.kind(),
@@ -165,6 +281,12 @@ public class InstructionGenerator {
         return new ExprResult(reg, IntegerType.CHAR);
     }
 
+    private ExprResult emitBooleanLiteral(SemanticNode node) {
+        String reg = registers.allocate();
+        emitter.emit("mov", RegisterAllocator.reg32(reg), "true".equals(node.literal()) ? "1" : "0");
+        return new ExprResult(reg, IntegerType.INT);
+    }
+
     private ExprResult emitFloatingLiteral(SemanticNode node) {
         FloatingPointType type = (FloatingPointType) resolveType(node);
         String constLabel;
@@ -188,8 +310,14 @@ public class InstructionGenerator {
     }
 
     private ExprResult emitLoad(String name) {
-        NumericType type = memory.lookupType(name);
+        TypeDescriptor descriptor = memory.lookupDescriptor(name);
         String memOp = memory.operand(name);
+        if (descriptor == BooleanType.BOOLEAN) {
+            String reg = registers.allocate();
+            emitter.emit("movzx", RegisterAllocator.reg32(reg), memOp);
+            return new ExprResult(reg, IntegerType.INT);
+        }
+        NumericType type = (NumericType) descriptor;
         if (type instanceof IntegerType intType) {
             String reg = registers.allocate();
             switch (intType) {
@@ -206,7 +334,44 @@ public class InstructionGenerator {
         return new ExprResult(xmm, fpType);
     }
 
+    private ExprResult emitUpdate(SemanticNode node) {
+        TypeDescriptor targetType = memory.lookupDescriptor(node.name());
+        if (!(targetType instanceof IntegerType intType)) {
+            throw new AssemblyException(
+                    DiagnosticCode.TYP_TYPE_MISMATCH,
+                    "Increment/decrement is supported only for integral variables",
+                    locationOf(node));
+        }
+        ExprResult oldValue = emitLoad(node.name());
+        boolean isLong = intType == IntegerType.LONG;
+        boolean postfix = "false".equals(node.literal());
+        String oldRegister = oldValue.register();
+
+        if (postfix) {
+            String copy = registers.allocate();
+            emitter.emit("mov", isLong ? RegisterAllocator.reg64(copy) : RegisterAllocator.reg32(copy),
+                    isLong ? RegisterAllocator.reg64(oldRegister) : RegisterAllocator.reg32(oldRegister));
+            emitter.emit("++".equals(node.operator()) ? "inc" : "dec",
+                    isLong ? RegisterAllocator.reg64(oldRegister) : RegisterAllocator.reg32(oldRegister));
+            store(node.name(), targetType, new ExprResult(oldRegister, intType));
+            return new ExprResult(copy, intType);
+        }
+
+        String copy = registers.allocate();
+        emitter.emit("++".equals(node.operator()) ? "inc" : "dec",
+                isLong ? RegisterAllocator.reg64(oldRegister) : RegisterAllocator.reg32(oldRegister));
+        emitter.emit("mov", isLong ? RegisterAllocator.reg64(copy) : RegisterAllocator.reg32(copy),
+                isLong ? RegisterAllocator.reg64(oldRegister) : RegisterAllocator.reg32(oldRegister));
+        store(node.name(), targetType, new ExprResult(oldRegister, intType));
+        return new ExprResult(copy, intType);
+    }
+
     private ExprResult emitUnary(SemanticNode node) {
+        if ("!".equals(node.operator())) {
+            ExprResult operand = generateExpression(node.child(0));
+            emitter.emit("xor", RegisterAllocator.reg32(operand.register()), "1");
+            return new ExprResult(operand.register(), IntegerType.INT);
+        }
         // Java allows -2147483648 and -9223372036854775808L only directly under unary minus.
         if ("-".equals(node.operator()) && node.child(0).kind() == SemanticNode.Kind.INTEGER_LITERAL) {
             String raw = node.child(0).literal();
@@ -258,9 +423,15 @@ public class InstructionGenerator {
     }
 
     private ExprResult emitBinary(SemanticNode node) {
+        String op = node.operator();
+        if ("&&".equals(op) || "||".equals(op)) {
+            return emitLogical(node, op);
+        }
+        if (isComparisonOperator(op)) {
+            return emitComparison(node, op);
+        }
         SemanticNode leftNode = node.child(0);
         SemanticNode rightNode = node.child(1);
-        String op = node.operator();
 
         if (optimizationLevel.isEnabled()) {
             ExprResult optimized = tryEmitBinaryWithConstantRhs(op, leftNode, rightNode, node);
@@ -356,6 +527,115 @@ public class InstructionGenerator {
         return new ExprResult(leftReg, promoted);
     }
 
+    private ExprResult emitLogical(SemanticNode node, String op) {
+        ExprResult left = generateExpression(node.child(0));
+        String resultReg = left.register();
+        String shortCircuitLabel = emitter.newLabel("logical_short");
+        String doneLabel = emitter.newLabel("logical_done");
+        emitter.emit("test", RegisterAllocator.reg32(resultReg), RegisterAllocator.reg32(resultReg));
+        emitter.emit("j" + ("&&".equals(op) ? "z" : "nz"), shortCircuitLabel);
+
+        ExprResult right = generateExpression(node.child(1));
+        emitter.emit("test", RegisterAllocator.reg32(right.register()), RegisterAllocator.reg32(right.register()));
+        emitter.emit("setne", RegisterAllocator.reg8(resultReg));
+        emitter.emit("movzx", RegisterAllocator.reg32(resultReg), RegisterAllocator.reg8(resultReg));
+        registers.free(right.register());
+        emitter.emit("jmp", doneLabel);
+
+        emitter.label(shortCircuitLabel);
+        emitter.emit("mov", RegisterAllocator.reg32(resultReg), "&&".equals(op) ? "0" : "1");
+        emitter.label(doneLabel);
+        return new ExprResult(resultReg, IntegerType.INT);
+    }
+
+    private ExprResult emitComparison(SemanticNode node, String op) {
+        ExprResult left = generateExpression(node.child(0));
+        ExprResult right = generateExpression(node.child(1));
+        NumericType promoted = NumericTypePromotion.binary(left.type(), right.type());
+        String resultReg;
+        if (promoted instanceof FloatingPointType fpType) {
+            left = convertValue(left, fpType);
+            right = convertValue(right, fpType);
+            resultReg = registers.allocate();
+            emitter.emit(fpType == FloatingPointType.FLOAT ? "ucomiss" : "ucomisd",
+                    left.register(), right.register());
+            xmmRegisters.free(right.register());
+            xmmRegisters.free(left.register());
+        } else {
+            left = convertValue(left, promoted);
+            right = convertValue(right, promoted);
+            resultReg = left.register();
+            emitter.emit("cmp", RegisterAllocator.forType(resultReg, (IntegerType) promoted),
+                    RegisterAllocator.forType(right.register(), (IntegerType) promoted));
+            registers.free(right.register());
+        }
+
+        String trueLabel = emitter.newLabel("compare_true");
+        String falseLabel = emitter.newLabel("compare_false");
+        String doneLabel = emitter.newLabel("compare_done");
+        emitComparisonBranches(op, promoted instanceof FloatingPointType, trueLabel, falseLabel);
+        emitter.emit("jmp", falseLabel);
+        emitter.label(trueLabel);
+        emitter.emit("mov", RegisterAllocator.reg32(resultReg), "1");
+        emitter.emit("jmp", doneLabel);
+        emitter.label(falseLabel);
+        emitter.emit("mov", RegisterAllocator.reg32(resultReg), "0");
+        emitter.label(doneLabel);
+        return new ExprResult(resultReg, IntegerType.INT);
+    }
+
+    private void emitComparisonBranches(
+            String op, boolean floatingPoint, String trueLabel, String falseLabel) {
+        if (floatingPoint) {
+            switch (op) {
+                case "==" -> {
+                    emitter.emit("jp", falseLabel);
+                    emitter.emit("je", trueLabel);
+                }
+                case "!=" -> {
+                    emitter.emit("jp", trueLabel);
+                    emitter.emit("jne", trueLabel);
+                }
+                case "<" -> {
+                    emitter.emit("jp", falseLabel);
+                    emitter.emit("jb", trueLabel);
+                }
+                case "<=" -> {
+                    emitter.emit("jp", falseLabel);
+                    emitter.emit("jbe", trueLabel);
+                }
+                case ">" -> emitter.emit("ja", trueLabel);
+                case ">=" -> {
+                    emitter.emit("jp", falseLabel);
+                    emitter.emit("jae", trueLabel);
+                }
+                default -> throw new AssemblyException(
+                        DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
+                        "Unsupported comparison operator: " + op,
+                        null);
+            }
+            return;
+        }
+        String jump = switch (op) {
+            case "==" -> "je";
+            case "!=" -> "jne";
+            case "<" -> "jl";
+            case "<=" -> "jle";
+            case ">" -> "jg";
+            case ">=" -> "jge";
+            default -> throw new AssemblyException(
+                    DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
+                    "Unsupported comparison operator: " + op,
+                    null);
+        };
+        emitter.emit(jump, trueLabel);
+    }
+
+    private static boolean isComparisonOperator(String op) {
+        return "==".equals(op) || "!=".equals(op) || "<".equals(op)
+                || "<=".equals(op) || ">".equals(op) || ">=".equals(op);
+    }
+
     private ExprResult emitCast(SemanticNode node) {
         ExprResult inner = generateExpression(node.child(0));
         NumericType target = requireNumericType(node.typeName(), node);
@@ -421,10 +701,12 @@ public class InstructionGenerator {
             }
         }
         return switch (node.kind()) {
+            case BOOLEAN_LITERAL -> IntegerType.INT;
             case INTEGER_LITERAL -> rangeValidator.parseJavaIntegerLiteral(node.literal()).type();
             case CHARACTER_LITERAL -> IntegerType.CHAR;
             case FLOATING_LITERAL -> floatingLiteralParser.parse(node.literal()).type();
-            case IDENTIFIER -> memory.lookupType(node.name());
+            case IDENTIFIER -> memory.lookupDescriptor(node.name()) == BooleanType.BOOLEAN
+                    ? IntegerType.INT : memory.lookupType(node.name());
             case UNARY_EXPRESSION -> NumericTypePromotion.unary(resolveType(node.child(0)));
             case BINARY_EXPRESSION -> {
                 String op = node.operator();
@@ -605,6 +887,13 @@ public class InstructionGenerator {
                 DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
                 "Unsupported type for x86 codegen: " + typeName,
                 locationOf(node)));
+    }
+
+    private TypeDescriptor requireStorageType(String typeName, SemanticNode node) {
+        if (BooleanType.BOOLEAN.typeName().equals(typeName)) {
+            return BooleanType.BOOLEAN;
+        }
+        return requireNumericType(typeName, node);
     }
 
     private static SourceLocation locationOf(SemanticNode node) {
