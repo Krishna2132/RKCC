@@ -22,6 +22,7 @@ import javafx.stage.FileChooser;
 import javafx.stage.Window;
 import org.kordamp.ikonli.codicons.Codicons;
 import org.kordamp.ikonli.javafx.FontIcon;
+import rkcc.compiler.cache.CacheStats;
 import rkcc.studio.compiler.acceleration.AccelerationConfiguration;
 import rkcc.studio.compiler.benchmark.BenchmarkRequest;
 import rkcc.studio.compiler.capabilities.CompilerCapabilities;
@@ -71,21 +72,29 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
 
     // Acceleration controls (capability-gated)
     private final Label accelStatusLabel = new Label();
+    private final Label liveCacheStatsLabel = new Label();
     private final CheckBox accelEnabledCheck = checkBox("Enable Acceleration");
-    private final CheckBox accelCacheCheck = checkBox("Compilation Caching");
+    private final CheckBox accelCacheCheck = checkBox("In-Process Compilation Cache");
+    private final CheckBox nativeBuildCacheCheck = checkBox("Linux Native Build Cache (Opt-in)");
     private final CheckBox accelIncCheck = checkBox("Incremental Compilation");
     private final CheckBox accelParallelCheck = checkBox("Parallel Compilation");
     private final CheckBox accelProfileCheck = checkBox("Stage Profiling");
     private final Spinner<Integer> workerSpinner = new Spinner<>(1, 32, 4);
     private final TextField cacheDirField = new TextField();
+    private final Button clearCacheBtn = new Button("Clear Cache");
+    private final Button recompileNoCacheBtn = new Button("Recompile Without Cache");
 
-    // Optimization controls (capability-gated)
+    // Optimization & backend controls (capability-gated)
     private final Label optStatusLabel = new Label();
-    private final CheckBox optEnabledCheck = checkBox("Enable Optimization");
+    private final CheckBox optEnabledCheck = checkBox("Enable Optimization (-O1)");
     private final ComboBox<OptimizationLevel> optLevelBox = new ComboBox<>();
+    private final ComboBox<String> backendBox = new ComboBox<>(
+        FXCollections.observableArrayList("Default AST Backend", "Typed TAC Backend"));
     private final CheckBox optReportCheck = checkBox("Request Optimization Report");
     private final VBox optPassesBox = new VBox(4);
     private final Button compareOptAsmBtn = new Button("Compare Unopt vs Opt ASM");
+
+    private boolean syncingFromService;
 
     // Benchmark controls
     private final ComboBox<BenchmarkRequest.BenchmarkMode> benchModeBox = new ComboBox<>(
@@ -231,9 +240,11 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
     }
 
     private VBox buildAccelerationSection() {
-        Label h = sectionTitle("Acceleration Infrastructure (Ankit Contract)");
+        Label h = sectionTitle("Compilation Acceleration & Cache");
         accelStatusLabel.getStyleClass().add("empty-state-body");
         accelStatusLabel.setWrapText(true);
+        liveCacheStatsLabel.getStyleClass().add("empty-state-body");
+        liveCacheStatsLabel.setWrapText(true);
         cacheDirField.setPromptText("Optional compiler cache directory");
         cacheDirField.getStyleClass().add("studio-input");
         workerSpinner.setPrefWidth(80);
@@ -241,24 +252,74 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
         workersRow.setAlignment(Pos.CENTER_LEFT);
         Button browseCacheBtn = browseDirBtn(cacheDirField, "Select Compiler Cache Directory");
 
+        clearCacheBtn.getStyleClass().add("secondary-button");
+        clearCacheBtn.setOnAction(e -> {
+            compilerService.clearCompilationCache();
+            loadFromService();
+            onStateChanged.run();
+            notifications.notify(NotificationService.Level.INFO, "Cleared RKCC compilation cache.");
+        });
+        recompileNoCacheBtn.getStyleClass().add("secondary-button");
+        recompileNoCacheBtn.setOnAction(e -> {
+            Path src = activeSourceSupplier.get();
+            if (src == null) {
+                notifications.notify(NotificationService.Level.WARNING, "Open a source file first.");
+                return;
+            }
+            compilerService.recompileWithoutCacheAsync(src, null, 0L, null).thenAccept(res ->
+                Platform.runLater(() -> {
+                    loadFromService();
+                    onStateChanged.run();
+                    notifications.notify(
+                        res.success() ? NotificationService.Level.INFO : NotificationService.Level.ERROR,
+                        "Uncached recompile: " + res.summaryMessage()
+                    );
+                }));
+        });
+        FlowPane cacheActions = new FlowPane(6, 6, clearCacheBtn, recompileNoCacheBtn);
+
+        accelEnabledCheck.setOnAction(e -> applyQuickToggle());
+        accelCacheCheck.setOnAction(e -> applyQuickToggle());
+        accelProfileCheck.setOnAction(e -> applyQuickToggle());
+        nativeBuildCacheCheck.setOnAction(e -> applyQuickToggle());
+
         return card(
             h,
             accelStatusLabel,
+            liveCacheStatsLabel,
             accelEnabledCheck,
             accelCacheCheck,
+            nativeBuildCacheCheck,
             accelIncCheck,
             accelParallelCheck,
             accelProfileCheck,
             workersRow,
-            labeledRow("Cache Dir:", cacheDirField, browseCacheBtn)
+            labeledRow("Cache Dir:", cacheDirField, browseCacheBtn),
+            cacheActions
         );
     }
 
     private VBox buildOptimizationSection() {
-        Label h = sectionTitle("Optimization Infrastructure (Janesh Contract)");
+        Label h = sectionTitle("Optimization & Backend Selection");
         optStatusLabel.getStyleClass().add("empty-state-body");
         optStatusLabel.setWrapText(true);
         optLevelBox.getStyleClass().add("studio-combo");
+        backendBox.getStyleClass().add("studio-combo");
+        optEnabledCheck.setOnAction(e -> {
+            if (!syncingFromService && optEnabledCheck.isSelected()
+                && (optLevelBox.getValue() == null || optLevelBox.getValue() == OptimizationLevel.NONE)) {
+                optLevelBox.setValue(OptimizationLevel.STANDARD);
+            }
+            applyQuickToggle();
+        });
+        optLevelBox.setOnAction(e -> {
+            if (!syncingFromService && optLevelBox.getValue() != null) {
+                optEnabledCheck.setSelected(optLevelBox.getValue() != OptimizationLevel.NONE);
+                applyQuickToggle();
+            }
+        });
+        backendBox.setOnAction(e -> applyQuickToggle());
+
         compareOptAsmBtn.getStyleClass().add("secondary-button");
         compareOptAsmBtn.setOnAction(e -> {
             Path src = activeSourceSupplier.get();
@@ -266,12 +327,14 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
                 notifications.notify(NotificationService.Level.WARNING, "Open a source file first.");
                 return;
             }
-            OptimizationConfiguration baseOpt = OptimizationConfiguration.disabled();
-            OptimizationConfiguration targetOpt = collectOptimization();
+            OptimizationConfiguration baseOpt = OptimizationConfiguration.disabled()
+                .withUseTacBackend("Typed TAC Backend".equals(backendBox.getValue()));
+            OptimizationConfiguration targetOpt = collectOptimization()
+                .withLevel(OptimizationLevel.STANDARD);
             compilerService.compareOptimizationAssemblyAsync(src, baseOpt, targetOpt).thenAccept(res ->
                 Platform.runLater(() -> {
                     if (res.success()) {
-                        notifications.notify(NotificationService.Level.INFO, "Computed assembly comparison.");
+                        notifications.notify(NotificationService.Level.INFO, "Computed -O0 vs -O1 assembly comparison.");
                     } else {
                         notifications.notify(NotificationService.Level.ERROR, res.summaryMessage());
                     }
@@ -281,6 +344,7 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
         return card(
             h,
             optStatusLabel,
+            new HBox(8, labelMuted("Backend:"), backendBox),
             optEnabledCheck,
             new HBox(8, labelMuted("Level:"), optLevelBox),
             optReportCheck,
@@ -354,8 +418,18 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
         );
     }
 
+    private void applyQuickToggle() {
+        if (syncingFromService) {
+            return;
+        }
+        compilerService.updateConfiguration(collectConfiguration(), true, false);
+        loadFromService();
+        onStateChanged.run();
+    }
+
     private AccelerationConfiguration collectAcceleration() {
         String rawCache = cacheDirField.getText() == null ? "" : cacheDirField.getText().trim();
+        boolean isLinux = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux");
         return new AccelerationConfiguration(
             accelEnabledCheck.isSelected(),
             accelCacheCheck.isSelected(),
@@ -363,41 +437,53 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
             accelParallelCheck.isSelected(),
             workerSpinner.getValue(),
             rawCache.isEmpty() ? null : Path.of(rawCache),
-            accelProfileCheck.isSelected()
+            accelProfileCheck.isSelected(),
+            false,
+            isLinux && nativeBuildCacheCheck.isSelected()
         );
     }
 
     private OptimizationConfiguration collectOptimization() {
         List<String> passes = new ArrayList<>();
+        boolean useTac = "Typed TAC Backend".equals(backendBox.getValue());
         for (var node : optPassesBox.getChildren()) {
             if (node instanceof CheckBox cb && cb.isSelected() && cb.getUserData() instanceof String passId) {
                 passes.add(passId);
+                if ("tac-backend".equals(passId)) {
+                    useTac = true;
+                }
             }
         }
         return new OptimizationConfiguration(
             optEnabledCheck.isSelected(),
             optLevelBox.getValue() != null ? optLevelBox.getValue() : OptimizationLevel.NONE,
             passes,
-            optReportCheck.isSelected()
+            optReportCheck.isSelected(),
+            useTac
         );
     }
 
     private void loadFromService() {
-        CompilerConfiguration cfg = compilerService.configuration();
-        rkccLocationField.setText(cfg.rkccCompilerLocation());
-        rkccMainClassField.setText(cfg.rkccMainClass());
-        rkccExeField.setText(cfg.rkccExecutablePath());
-        rkccCapFlagField.setText(cfg.rkccCapabilitiesFlag());
-        buildDirField.setText(cfg.relativeBuildDir());
-        extraArgsField.setText(String.join(" ", cfg.extraCompilerArgs()));
-        programArgsField.setText(String.join(" ", cfg.programArgs()));
-        nasmField.setText(cfg.nasmExecutablePath());
-        gccField.setText(cfg.gccExecutablePath());
-        ldField.setText(cfg.linkerExecutablePath());
-        commandPreviewArea.setText(compilerService.previewCompileCommand(activeSourceSupplier.get()));
+        syncingFromService = true;
+        try {
+            CompilerConfiguration cfg = compilerService.configuration();
+            rkccLocationField.setText(cfg.rkccCompilerLocation());
+            rkccMainClassField.setText(cfg.rkccMainClass());
+            rkccExeField.setText(cfg.rkccExecutablePath());
+            rkccCapFlagField.setText(cfg.rkccCapabilitiesFlag());
+            buildDirField.setText(cfg.relativeBuildDir());
+            extraArgsField.setText(String.join(" ", cfg.extraCompilerArgs()));
+            programArgsField.setText(String.join(" ", cfg.programArgs()));
+            nasmField.setText(cfg.nasmExecutablePath());
+            gccField.setText(cfg.gccExecutablePath());
+            ldField.setText(cfg.linkerExecutablePath());
+            commandPreviewArea.setText(compilerService.previewCompileCommand(activeSourceSupplier.get()));
 
-        renderToolchain(compilerService.latestToolchain());
-        renderCapabilities(compilerService.activeCapabilities(), cfg);
+            renderToolchain(compilerService.latestToolchain());
+            renderCapabilities(compilerService.activeCapabilities(), cfg);
+        } finally {
+            syncingFromService = false;
+        }
     }
 
     private void renderToolchain(ToolchainReport report) {
@@ -445,10 +531,17 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
         // Gate Acceleration UI strictly by backend advertisement
         var accCaps = caps.acceleration();
         var accCfg = cfg.acceleration();
+        boolean inProcessActive = compilerService.isInProcessRkccActive();
+        boolean isLinux = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux");
         accelEnabledCheck.setSelected(accCaps.supported() && accCfg.enabled());
         accelEnabledCheck.setDisable(!accCaps.supported());
         accelCacheCheck.setSelected(accCaps.caching() && accCfg.cachingEnabled());
         accelCacheCheck.setDisable(!accCaps.caching());
+        nativeBuildCacheCheck.setSelected(isLinux && inProcessActive && accCfg.nativeBuildCacheEnabled());
+        nativeBuildCacheCheck.setDisable(!isLinux || !inProcessActive);
+        nativeBuildCacheCheck.setTooltip(new Tooltip(isLinux
+            ? "Opt-in disk cache (~/.rkcc/cache/native) reusing linked ELF64 binaries for identical assembly."
+            : "Native ELF64 build caching stays disabled on Windows/WSL."));
         accelIncCheck.setSelected(accCaps.incrementalCompilation() && accCfg.incrementalEnabled());
         accelIncCheck.setDisable(!accCaps.incrementalCompilation());
         accelParallelCheck.setSelected(accCaps.parallelCompilation() && accCfg.parallelEnabled());
@@ -458,13 +551,31 @@ public final class CompilerDeveloperToolsPane extends ScrollPane {
         workerSpinner.setDisable(!accCaps.parallelCompilation());
         cacheDirField.setDisable(!accCaps.caching());
         cacheDirField.setText(accCfg.cacheDirectory() != null ? accCfg.cacheDirectory().toString() : "");
+        clearCacheBtn.setDisable(!inProcessActive);
+        recompileNoCacheBtn.setDisable(!inProcessActive || !caps.available());
+
+        var cacheStatsOpt = compilerService.compilationCacheStats();
+        if (cacheStatsOpt.isPresent()) {
+            CacheStats s = cacheStatsOpt.get();
+            liveCacheStatsLabel.setText(String.format(
+                java.util.Locale.US,
+                "Live Cache Stats: Hits=%d | Misses=%d | Hit Rate=%.1f%% | Entries=%d/%d | Evictions=%d",
+                s.hits(), s.misses(), s.hitRate() * 100.0, s.size(), s.maxEntries(), s.evictions()
+            ));
+        } else {
+            liveCacheStatsLabel.setText("Live Cache Stats: Unavailable (external CLI or non-cached backend active).");
+        }
         accelStatusLabel.setText(accCaps.supported()
-            ? "Acceleration active via verified capability schema."
+            ? (inProcessActive
+                ? "In-process CompilerPipeline + CompilationCache active."
+                : "Acceleration active via verified capability schema.")
             : "Unsupported: " + accCaps.unavailableReason());
 
-        // Gate Optimization UI strictly by backend advertisement
+        // Gate Optimization & Backend UI strictly by backend advertisement
         var optCaps = caps.optimization();
         var optCfg = cfg.optimization();
+        backendBox.setDisable(!inProcessActive);
+        backendBox.setValue(optCfg.useTacBackend() ? "Typed TAC Backend" : "Default AST Backend");
         optEnabledCheck.setSelected(optCaps.supported() && optCfg.enabled());
         optEnabledCheck.setDisable(!optCaps.supported());
         optLevelBox.setItems(FXCollections.observableArrayList(

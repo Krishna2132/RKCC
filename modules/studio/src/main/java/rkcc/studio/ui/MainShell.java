@@ -350,6 +350,9 @@ public final class MainShell extends StackPane {
                     res.summaryMessage()
                 );
                 compilerToolbar.refreshStates();
+                if (compilerToolsPane != null) {
+                    compilerToolsPane.refreshAll();
+                }
                 syncShellState();
             }));
         services.compilerService().addExecutionListener(exec ->
@@ -361,6 +364,9 @@ public final class MainShell extends StackPane {
                     exec.summaryMessage()
                 );
                 compilerToolbar.refreshStates();
+                if (compilerToolsPane != null) {
+                    compilerToolsPane.refreshAll();
+                }
                 syncShellState();
             }));
         services.compilerService().addBenchmarkListener(bench ->
@@ -372,6 +378,9 @@ public final class MainShell extends StackPane {
                     bench.statusMessage()
                 );
                 compilerToolbar.refreshStates();
+                if (compilerToolsPane != null) {
+                    compilerToolsPane.refreshAll();
+                }
                 syncShellState();
             }));
         refreshRecentProjects();
