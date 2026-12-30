@@ -3,6 +3,7 @@ package rkcc.studio.compiler.execution;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
+import rkcc.compiler.cache.CacheStats;
 import rkcc.studio.compiler.acceleration.AccelerationConfiguration;
 import rkcc.studio.compiler.artifacts.CompilerArtifact;
 import rkcc.studio.compiler.benchmark.BenchmarkRequest;
@@ -20,6 +21,8 @@ import rkcc.studio.compiler.optimization.AssemblyComparison;
 import rkcc.studio.compiler.optimization.OptimizationConfiguration;
 import rkcc.studio.compiler.provider.CompilerProvider;
 import rkcc.studio.compiler.provider.CompilerProviderRegistry;
+import rkcc.studio.compiler.provider.InProcessRkccCompilerBridge;
+import rkcc.studio.compiler.provider.RkccJavaCompilerProvider;
 import rkcc.studio.compiler.toolchain.ToolchainDetector;
 import rkcc.studio.compiler.toolchain.ToolchainReport;
 
@@ -110,6 +113,7 @@ public final class CompilerService {
         this.localOverrideFile = localOverrideFile;
         this.configuration = configRepository.loadMerged(null, localOverrideFile);
         refreshToolchainAndCapabilities(null);
+        warmUpCompilerAsync();
     }
 
     public CompilerProviderRegistry providerRegistry() {
@@ -251,6 +255,16 @@ public final class CompilerService {
             return "java -cp <modules/boolean classes> compiler.bool.BoolCompiler "
                 + sourceFile.toAbsolutePath().normalize() + " --standalone";
         }
+        if ("rkcc-java".equals(provider.id()) && !InProcessRkccCompilerBridge.shouldUseExternalCli(cfg)) {
+            String backend = cfg.optimization().useTacBackend() ? "tac" : "default";
+            String opt = (cfg.optimization().enabled() && cfg.optimization().level() != OptimizationLevel.NONE)
+                ? "-O1" : "-O0";
+            String cache = (cfg.acceleration().enabled() && cfg.acceleration().cachingEnabled())
+                ? "on" : "off";
+            return "in-process rkcc.compiler.integration.CompilerPipeline"
+                + " --backend=" + backend + " " + opt + " --cache=" + cache
+                + " (" + sourceFile.toAbsolutePath().normalize() + ")";
+        }
         String rkccLoc = latestToolchain != null && latestToolchain.find("rkcc-java").map(t -> t.available()).orElse(false)
             ? String.valueOf(latestToolchain.find("rkcc-java").get().executableOrLocation())
             : "<unconfigured RKCC JavaCompiler>";
@@ -258,6 +272,53 @@ public final class CompilerService {
         return "java -cp " + rkccLoc + " " + cfg.rkccMainClass()
             + " --input " + sourceFile.toAbsolutePath().normalize()
             + " --output " + asmOut + " --json";
+    }
+
+    public boolean isInProcessRkccActive() {
+        return configuration != null
+            && RkccJavaCompilerProvider.ID.equalsIgnoreCase(configuration.activeProviderId())
+            && !InProcessRkccCompilerBridge.shouldUseExternalCli(configuration);
+    }
+
+    public Optional<CacheStats> compilationCacheStats() {
+        if (!isInProcessRkccActive()) {
+            return Optional.empty();
+        }
+        return providerRegistry.find(RkccJavaCompilerProvider.ID)
+            .filter(RkccJavaCompilerProvider.class::isInstance)
+            .map(RkccJavaCompilerProvider.class::cast)
+            .map(p -> p.inProcessBridge().cacheStats());
+    }
+
+    public void clearCompilationCache() {
+        boolean isLinux = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("linux");
+        boolean clearNative = isLinux && configuration != null && configuration.acceleration().nativeBuildCacheEnabled();
+        providerRegistry.find(RkccJavaCompilerProvider.ID)
+            .filter(RkccJavaCompilerProvider.class::isInstance)
+            .map(RkccJavaCompilerProvider.class::cast)
+            .ifPresent(p -> p.inProcessBridge().clearCache(clearNative));
+        emitConsole("[CACHE] Cleared in-process compilation cache"
+            + (clearNative ? " and Linux native build cache." : "."));
+    }
+
+    public void warmUpCompilerAsync() {
+        if (!isInProcessRkccActive()) {
+            return;
+        }
+        providerRegistry.find(RkccJavaCompilerProvider.ID)
+            .filter(RkccJavaCompilerProvider.class::isInstance)
+            .map(RkccJavaCompilerProvider.class::cast)
+            .ifPresent(RkccJavaCompilerProvider::warmUpInProcess);
+    }
+
+    public CompletableFuture<CompilationResult> recompileWithoutCacheAsync(
+        Path sourceFile,
+        UUID documentId,
+        long documentRevision,
+        String sourceSnapshot
+    ) {
+        AccelerationConfiguration noCacheAccel = configuration.acceleration().withBypassCache(true);
+        return compileAsync(sourceFile, documentId, documentRevision, sourceSnapshot, noCacheAccel, null);
     }
 
     public CompletableFuture<CompilationResult> compileAsync(
@@ -718,6 +779,10 @@ public final class CompilerService {
 
     public void shutdown() {
         cancelCurrentOperation();
+        providerRegistry.find(RkccJavaCompilerProvider.ID)
+            .filter(RkccJavaCompilerProvider.class::isInstance)
+            .map(RkccJavaCompilerProvider.class::cast)
+            .ifPresent(RkccJavaCompilerProvider::shutdown);
         executor.shutdownNow();
     }
 
