@@ -24,6 +24,13 @@
     </properties>
 
     <dependencies>
+        <!-- Reconciled RKCC Java Compiler (PR #15 TAC/Graphs/O1 + PR #16 CompilationCache/Metrics) -->
+        <dependency>
+            <groupId>rkcc.compiler</groupId>
+            <artifactId>javacompiler</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+
         <!-- Jackson JSON processing for structured extension inventories & manifests -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>

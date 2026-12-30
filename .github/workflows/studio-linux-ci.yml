@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - 'modules/studio/**'
+      - 'modules/javacompiler/**'
       - 'modules/boolean/**'
       - '.github/workflows/studio-linux-ci.yml'
   pull_request:
@@ -15,6 +16,7 @@ on:
       - 'krishna/editor-marketplace'
     paths:
       - 'modules/studio/**'
+      - 'modules/javacompiler/**'
       - 'modules/boolean/**'
       - '.github/workflows/studio-linux-ci.yml'
   workflow_dispatch:
@@ -47,6 +49,9 @@ jobs:
           ld --version | head -n 1
           gcc --version | head -n 1
           python3 --version
+
+      - name: Install local javacompiler artifact from current branch
+        run: mvn -B -DskipTests -f modules/javacompiler/pom.xml install
 
       - name: Verify Python extension capture tests
         run: python3 -m unittest discover -s modules/studio/scripts -p "test_*.py" -v
