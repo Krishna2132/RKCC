@@ -14,7 +14,7 @@ import rkcc.compiler.integration.CompilationRequest;
 public final class CacheKey {
 
     /** Bump when the compiler's output for the same input can change (invalidates any persisted keys). */
-    static final String SCHEMA = "rkcc-compile-v1";
+    static final String SCHEMA = "rkcc-compile-v2";
 
     private final String hex;
 
@@ -22,7 +22,7 @@ public final class CacheKey {
         this.hex = hex;
     }
 
-    /** Key for a compilation: source name, source text, the assembly flag and the target architecture. */
+    /** Key for a compilation: source name, source text, optimization level, backend, assembly flag and target architecture. */
     public static CacheKey of(CompilationRequest request) {
         Objects.requireNonNull(request, "request must not be null");
         MessageDigest digest = newDigest();
@@ -30,6 +30,8 @@ public final class CacheKey {
         update(digest, request.sourceName());
         update(digest, request.targetArchitecture());
         digest.update((byte) (request.generateAssembly() ? 1 : 0));
+        update(digest, request.optimizationLevel().name());
+        digest.update((byte) (request.useTacBackend() ? 1 : 0));
         update(digest, request.sourceCode());
         return new CacheKey(HexFormat.of().formatHex(digest.digest()));
     }

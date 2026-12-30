@@ -166,6 +166,41 @@ class CompilerPipelineMetricsAndCacheTest {
     }
 
     @Test
+    void fourWayConfigurationsDoNotCollideInCompilationCache() {
+        String source = "int a = 2 + 3; int b = a * 4; int c = b + 0;";
+        String target = CompilationRequest.of("FourWay.java", source).targetArchitecture();
+        CompilationCache cache = new CompilationCache();
+        CompilerPipeline pipeline = new CompilerPipeline(cache);
+
+        CompilationRequest defaultO0 = new CompilationRequest(
+                "FourWay.java", source, true, target, rkcc.compiler.ir.OptimizationLevel.NONE, false);
+        CompilationRequest defaultO1 = new CompilationRequest(
+                "FourWay.java", source, true, target, rkcc.compiler.ir.OptimizationLevel.STANDARD, false);
+        CompilationRequest tacO0 = new CompilationRequest(
+                "FourWay.java", source, true, target, rkcc.compiler.ir.OptimizationLevel.NONE, true);
+        CompilationRequest tacO1 = new CompilationRequest(
+                "FourWay.java", source, true, target, rkcc.compiler.ir.OptimizationLevel.STANDARD, true);
+
+        CompilationResult r0 = pipeline.compile(defaultO0);
+        CompilationResult r1 = pipeline.compile(defaultO1);
+        CompilationResult r2 = pipeline.compile(tacO0);
+        CompilationResult r3 = pipeline.compile(tacO1);
+
+        assertEquals(CacheStatus.MISS, r0.accelerationMetrics().orElseThrow().cacheStatus());
+        assertEquals(CacheStatus.MISS, r1.accelerationMetrics().orElseThrow().cacheStatus(), "DEFAULT_O1 must not reuse DEFAULT_O0");
+        assertEquals(CacheStatus.MISS, r2.accelerationMetrics().orElseThrow().cacheStatus(), "TAC_O0 must not reuse DEFAULT_*");
+        assertEquals(CacheStatus.MISS, r3.accelerationMetrics().orElseThrow().cacheStatus(), "TAC_O1 must not reuse TAC_O0");
+        assertEquals(4, cache.size());
+        assertTrue(r1.optimizedTacProgram().isPresent());
+        assertTrue(r3.optimizedTacProgram().isPresent());
+
+        assertEquals(CacheStatus.HIT, pipeline.compile(defaultO0).accelerationMetrics().orElseThrow().cacheStatus());
+        assertEquals(CacheStatus.HIT, pipeline.compile(defaultO1).accelerationMetrics().orElseThrow().cacheStatus());
+        assertEquals(CacheStatus.HIT, pipeline.compile(tacO0).accelerationMetrics().orElseThrow().cacheStatus());
+        assertEquals(CacheStatus.HIT, pipeline.compile(tacO1).accelerationMetrics().orElseThrow().cacheStatus());
+    }
+
+    @Test
     void aSharedCachedPipelineIsSafeUnderConcurrentUse() throws Exception {
         CompilationCache cache = new CompilationCache(8);
         CompilerPipeline cached = new CompilerPipeline(cache);

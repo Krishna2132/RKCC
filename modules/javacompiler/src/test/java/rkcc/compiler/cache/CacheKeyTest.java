@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import rkcc.compiler.integration.CompilationRequest;
+import rkcc.compiler.ir.OptimizationLevel;
 
 class CacheKeyTest {
 
@@ -53,6 +54,19 @@ class CacheKeyTest {
         CacheKey b = CacheKey.of(CompilationRequest.of("big", big + " "));
         assertNotEquals(a, b);
         assertEquals(a, CacheKey.of(CompilationRequest.of("big", big)));
+    }
+
+    @Test
+    void fourWayBackendAndOptimizationConfigurationsHaveDistinctCacheKeys() {
+        String source = "int a = 2 + 3; int b = a * 4;";
+        String target = CompilationRequest.of("calc.java", source).targetArchitecture();
+        CacheKey defaultO0 = CacheKey.of(new CompilationRequest("calc.java", source, true, target, OptimizationLevel.NONE, false));
+        CacheKey defaultO1 = CacheKey.of(new CompilationRequest("calc.java", source, true, target, OptimizationLevel.STANDARD, false));
+        CacheKey tacO0 = CacheKey.of(new CompilationRequest("calc.java", source, true, target, OptimizationLevel.NONE, true));
+        CacheKey tacO1 = CacheKey.of(new CompilationRequest("calc.java", source, true, target, OptimizationLevel.STANDARD, true));
+
+        assertEquals(4, java.util.Set.of(defaultO0, defaultO1, tacO0, tacO1).size(),
+                "DEFAULT_O0, DEFAULT_O1, TAC_O0, and TAC_O1 must produce 4 distinct CacheKeys");
     }
 
     @Test
