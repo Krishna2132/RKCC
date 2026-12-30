@@ -54,7 +54,7 @@ final class CombinedCompilerIntegrationRegressionTest {
         assertNotNull(pipeline.getCodeGenerationPhase());
         assertTrue(pipeline.getTypeRegistry().resolve("boolean").orElseThrow() instanceof BooleanTypeParser);
 
-        // PR #11 + PR #16: default backend (-O0) compiles control flow & populates cache
+        // PR #11 + PR #16 + Phase III: default backend (-O0) compiles control flow, populates TAC/CFG & cache
         CompilationRequest defaultO0 = new CompilationRequest(
                 "ControlFlow.java", CONTROL_FLOW_SOURCE, true, X86AssemblyGenerator.TARGET_NAME,
                 OptimizationLevel.NONE, false);
@@ -62,7 +62,8 @@ final class CombinedCompilerIntegrationRegressionTest {
         assertTrue(miss.success(), miss.formatDiagnostics(CONTROL_FLOW_SOURCE));
         assertTrue(miss.assembly().isPresent());
         assertTrue(miss.assembly().get().contains(".L_for_condition"));
-        assertTrue(miss.tacProgram().isEmpty(), "Control-flow program should cleanly bypass straight-line TAC generation");
+        assertTrue(miss.tacProgram().isPresent(), "Control-flow program should now generate TAC and graphs");
+        assertTrue(miss.controlFlowGraph().orElseThrow().hasLoops());
         assertEquals(CacheStatus.MISS, miss.accelerationMetrics().orElseThrow().cacheStatus());
 
         CompilationResult hit = pipeline.compile(defaultO0);
@@ -70,7 +71,7 @@ final class CombinedCompilerIntegrationRegressionTest {
         assertEquals(CacheStatus.HIT, hit.accelerationMetrics().orElseThrow().cacheStatus());
         assertEquals(miss.assembly().orElseThrow(), hit.assembly().orElseThrow());
 
-        // PR #11 + -O1 default backend: safe bypass avoids crashing in straight-line AST optimizer
+        // Default -O1 also succeeds alongside TAC -O0 and TAC -O1 with independent cache keys
         CompilationRequest defaultO1 = new CompilationRequest(
                 "ControlFlow.java", CONTROL_FLOW_SOURCE, true, X86AssemblyGenerator.TARGET_NAME,
                 OptimizationLevel.STANDARD, false);
@@ -78,14 +79,21 @@ final class CombinedCompilerIntegrationRegressionTest {
         assertTrue(o1Result.success(), o1Result.formatDiagnostics(CONTROL_FLOW_SOURCE));
         assertEquals(CacheStatus.MISS, o1Result.accelerationMetrics().orElseThrow().cacheStatus());
 
-        // Explicit TAC backend on control-flow reports a clean IR_GENERATION diagnostic instead of throwing
-        CompilationRequest tacReq = new CompilationRequest(
+        CompilationRequest tacO0Req = new CompilationRequest(
                 "ControlFlow.java", CONTROL_FLOW_SOURCE, true, X86AssemblyGenerator.TARGET_NAME,
                 OptimizationLevel.NONE, true);
-        CompilationResult tacRejected = pipeline.compile(tacReq);
-        assertFalse(tacRejected.success());
-        assertEquals(CompilationStage.IR_GENERATION, tacRejected.failedStage().orElseThrow());
-        assertEquals(DiagnosticCode.GEN_UNSUPPORTED_OPERATION, tacRejected.diagnostics().get(0).code());
+        CompilationResult tacO0 = pipeline.compile(tacO0Req);
+        assertTrue(tacO0.success(), tacO0.formatDiagnostics(CONTROL_FLOW_SOURCE));
+        assertTrue(tacO0.assembly().orElseThrow().contains("__tac_lbl_for_cond"));
+        assertEquals(CacheStatus.MISS, tacO0.accelerationMetrics().orElseThrow().cacheStatus());
+
+        CompilationRequest tacO1Req = new CompilationRequest(
+                "ControlFlow.java", CONTROL_FLOW_SOURCE, true, X86AssemblyGenerator.TARGET_NAME,
+                OptimizationLevel.STANDARD, true);
+        CompilationResult tacO1 = pipeline.compile(tacO1Req);
+        assertTrue(tacO1.success(), tacO1.formatDiagnostics(CONTROL_FLOW_SOURCE));
+        assertTrue(tacO1.optimizedTacProgram().isPresent());
+        assertEquals(CacheStatus.MISS, tacO1.accelerationMetrics().orElseThrow().cacheStatus());
     }
 
     @Test

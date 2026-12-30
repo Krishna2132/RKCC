@@ -127,39 +127,38 @@ final class IntegratedControlFlowDifferentialTest {
 
         for (ControlFlowCase c : activeCases) {
             String jvmExpected = runNative ? runJvmReference(c.source(), c.vars()) : null;
-            for (OptimizationLevel opt : List.of(OptimizationLevel.NONE, OptimizationLevel.STANDARD)) {
-                CompilationRequest req = new CompilationRequest(
-                        c.name(), c.source(), true, X86AssemblyGenerator.TARGET_NAME, opt, false);
-                CompilationResult miss = pipeline.compile(req);
-                CompilationResult hit = pipeline.compile(req);
+            for (boolean useTac : List.of(false, true)) {
+                for (OptimizationLevel opt : List.of(OptimizationLevel.NONE, OptimizationLevel.STANDARD)) {
+                    CompilationRequest req = new CompilationRequest(
+                            c.name(), c.source(), true, X86AssemblyGenerator.TARGET_NAME, opt, useTac);
+                    CompilationResult miss = pipeline.compile(req);
+                    CompilationResult hit = pipeline.compile(req);
 
-                assertTrue(miss.success(), c.name() + " (" + opt + ") failed: " + miss.formatDiagnostics(c.source()));
-                assertTrue(miss.tacProgram().isEmpty(), "Control flow must bypass straight-line TAC");
-                assertEquals(CacheStatus.MISS, miss.accelerationMetrics().orElseThrow().cacheStatus());
-                assertEquals(CacheStatus.HIT, hit.accelerationMetrics().orElseThrow().cacheStatus());
+                    assertTrue(miss.success(), c.name() + " (tac=" + useTac + ", " + opt + ") failed: "
+                            + miss.formatDiagnostics(c.source()));
+                    assertTrue(miss.tacProgram().isPresent(), "Control flow must generate TAC and analysis graphs");
+                    assertTrue(miss.controlFlowGraph().isPresent());
+                    assertTrue(miss.dependencyGraph().isPresent());
+                    assertEquals(CacheStatus.MISS, miss.accelerationMetrics().orElseThrow().cacheStatus());
+                    assertEquals(CacheStatus.HIT, hit.accelerationMetrics().orElseThrow().cacheStatus());
 
-                CompilationMetrics m = miss.accelerationMetrics().orElseThrow();
-                assertEquals(CompilationMetrics.NOT_MEASURED, m.tacGenNanos(), "Unexecuted TAC stage must not report time");
-                assertEquals(CompilationMetrics.NOT_MEASURED, m.cfgGenNanos(), "Unexecuted CFG stage must not report time");
-                assertEquals(CompilationMetrics.NOT_MEASURED, m.depGraphNanos(), "Unexecuted DepGraph stage must not report time");
+                    CompilationMetrics m = miss.accelerationMetrics().orElseThrow();
+                    assertTrue(m.tacGenNanos() >= 0, "TAC stage duration must be recorded");
+                    assertTrue(m.cfgGenNanos() >= 0, "CFG stage duration must be recorded");
+                    assertTrue(m.depGraphNanos() >= 0, "DepGraph stage duration must be recorded");
 
-                if (runNative) {
-                    AssemblyExecutionResult execRes = nativeExec.execute(
-                            new AssemblyExecutionRequest(c.name().replace('.', '_') + "_" + opt.name(),
-                                    hit.assembly().orElseThrow()));
-                    assertTrue(execRes.succeededZeroExit(),
-                            c.name() + " (" + opt + ") native err: " + execRes.stderr());
-                    assertEquals(jvmExpected, normalizeNewlines(execRes.stdout()),
-                            c.name() + " (" + opt + ") native stdout mismatch vs JVM");
+                    if (runNative) {
+                        AssemblyExecutionResult execRes = nativeExec.execute(
+                                new AssemblyExecutionRequest(
+                                        c.name().replace('.', '_') + "_" + (useTac ? "TAC_" : "DEF_") + opt.name(),
+                                        hit.assembly().orElseThrow()));
+                        assertTrue(execRes.succeededZeroExit(),
+                                c.name() + " (tac=" + useTac + ", " + opt + ") native err: " + execRes.stderr());
+                        assertEquals(jvmExpected, normalizeNewlines(execRes.stdout()),
+                                c.name() + " (tac=" + useTac + ", " + opt + ") native stdout mismatch vs JVM");
+                    }
                 }
             }
-
-            // Explicit TAC request on control flow must return a structured IR_GENERATION diagnostic
-            CompilationResult tacRejected = pipeline.compile(new CompilationRequest(
-                    c.name(), c.source(), true, X86AssemblyGenerator.TARGET_NAME, OptimizationLevel.NONE, true));
-            assertFalse(tacRejected.success(), c.name() + " should fail cleanly under --tac-codegen");
-            assertEquals(CompilationStage.IR_GENERATION, tacRejected.failedStage().orElseThrow());
-            assertEquals(DiagnosticCode.GEN_UNSUPPORTED_OPERATION, tacRejected.diagnostics().get(0).code());
         }
     }
 
