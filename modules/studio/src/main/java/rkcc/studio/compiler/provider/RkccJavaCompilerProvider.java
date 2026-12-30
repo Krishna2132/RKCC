@@ -29,11 +29,18 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Primary provider integrating the modular RKCC Java Compiler (`rkcc.compiler.integration.CompilerCli`)
@@ -44,6 +51,23 @@ import java.util.Set;
 public final class RkccJavaCompilerProvider implements CompilerProvider {
 
     public static final String ID = "rkcc-java";
+    private static final Pattern NASM_ERROR_PATTERN = Pattern.compile("^([^:\\r\\n]+):(\\d+):\\s*(error|warning):\\s*(.+)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern START_SYMBOL_PATTERN = Pattern.compile("(?im)(^\\s*global\\s+_start\\b|^\\s*_start\\s*:)");
+    private static final Pattern MAIN_SYMBOL_PATTERN = Pattern.compile("(?im)(^\\s*global\\s+main\\b|^\\s*main\\s*:)");
+
+    private final String hostOsName;
+
+    public RkccJavaCompilerProvider() {
+        this(System.getProperty("os.name", ""));
+    }
+
+    RkccJavaCompilerProvider(String hostOsName) {
+        this.hostOsName = hostOsName == null ? "" : hostOsName;
+    }
+
+    private boolean isLinuxHost() {
+        return hostOsName.toLowerCase(Locale.ROOT).contains("linux");
+    }
 
     @Override
     public String id() {
@@ -73,6 +97,11 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
             return CompilerCapabilities.unavailable(ID, displayName(), reason.trim());
         }
 
+        boolean wslReady = toolchain.isAvailable("wsl");
+        boolean hasLinker = toolchain.isAvailable("ld") || toolchain.isAvailable("gcc");
+        boolean linuxNativeTools = isLinuxHost() && toolchain.isAvailable("nasm") && hasLinker;
+        boolean canExecNative = linuxNativeTools || wslReady;
+
         // Optional capability handshake when developer supplies a compiler supporting Schema v1 JSON flags
         if (!config.rkccCapabilitiesFlag().isBlank()) {
             try {
@@ -81,17 +110,39 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
                 CompilerProcessManager probeRunner = new CompilerProcessManager();
                 var out = probeRunner.runBlocking(probeCmd, workspaceRoot, "", 5);
                 if (out.completed() && out.exitCode() == 0 && !out.standardOutput().isBlank()) {
-                    return CompilerCapabilityContractParser.parse(ID, out.standardOutput());
+                    CompilerCapabilities parsedCaps = CompilerCapabilityContractParser.parse(ID, out.standardOutput());
+                    if (linuxNativeTools && parsedCaps.assemblyGeneration() && !parsedCaps.programExecution()) {
+                        return new CompilerCapabilities(
+                            parsedCaps.schemaVersion(),
+                            parsedCaps.compilerId(),
+                            parsedCaps.compilerName(),
+                            parsedCaps.compilerVersion(),
+                            parsedCaps.available(),
+                            parsedCaps.unavailableReason(),
+                            parsedCaps.sourceCompilation(),
+                            parsedCaps.tokenExport(),
+                            parsedCaps.astExport(),
+                            parsedCaps.semanticExport(),
+                            parsedCaps.irExport(),
+                            parsedCaps.assemblyGeneration(),
+                            true,
+                            true,
+                            true,
+                            parsedCaps.structuredDiagnostics(),
+                            parsedCaps.stageProfiling(),
+                            parsedCaps.supportedTargets(),
+                            parsedCaps.supportedLanguageFeatures(),
+                            parsedCaps.acceleration(),
+                            parsedCaps.optimization(),
+                            parsedCaps.warnings()
+                        );
+                    }
+                    return parsedCaps;
                 }
             } catch (IOException | RuntimeException ignored) {
                 // Fall back honestly to verified baseline CompilerCli capabilities below
             }
         }
-
-        boolean wslReady = toolchain.isAvailable("wsl");
-        boolean linuxNativeTools = System.getProperty("os.name", "").toLowerCase().contains("linux")
-            && toolchain.isAvailable("nasm") && toolchain.isAvailable("ld");
-        boolean canExecNative = linuxNativeTools || wslReady;
 
         return new CompilerCapabilities(
             CompilerCapabilities.CURRENT_SCHEMA_VERSION,
@@ -158,6 +209,10 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
 
         String baseName = stripExtension(request.sourceFile().getFileName().toString());
         Path asmOutput = request.buildDirectory().resolve(baseName + ".asm").toAbsolutePath().normalize();
+        Path objectOutput = request.buildDirectory().resolve(baseName + ".o").toAbsolutePath().normalize();
+        Path nativeExecutable = request.buildDirectory().resolve(baseName).toAbsolutePath().normalize();
+
+        deleteStaleNativeOutputs(objectOutput, nativeExecutable);
 
         List<String> command = new ArrayList<>(baseInvocationCommand(request.configuration(), toolchain));
         command.add("--input");
@@ -173,6 +228,7 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
         // Append safe user extra args
         command.addAll(request.safeExtraArgs());
 
+        long totalStartNs = System.nanoTime();
         try {
             var procOut = processManager.runBlocking(
                 command,
@@ -182,6 +238,7 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
             );
 
             if (procOut.cancelled()) {
+                deleteStaleNativeOutputs(objectOutput, nativeExecutable);
                 return new CompilationResult(
                     request.buildId(), ID, displayName(), capabilities.compilerVersion(),
                     request.targetPlatform(), request.sourceFile(), request.buildDirectory(),
@@ -247,12 +304,182 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
                 ));
             }
 
+            Map<CompilationStage, Double> stageTimings = new LinkedHashMap<>();
+            if (parsed != null && parsed.stageTimingsMs() != null) {
+                stageTimings.putAll(parsed.stageTimingsMs());
+            }
+
+            CompilationStage failedStage = parsed != null
+                ? parsed.failedStage()
+                : (succeeded ? CompilationStage.UNKNOWN : CompilationStage.SYNTAX);
+            int finalExitCode = procOut.exitCode();
+            Instant finalCompletedAt = procOut.completedAt();
+            List<String> finalCommand = new ArrayList<>(command);
+            StringBuilder stdoutLog = new StringBuilder(procOut.standardOutput());
+            StringBuilder stderrLog = new StringBuilder(procOut.standardError());
+            String nativeMissingSummaryNote = "";
+
+            if (!succeeded) {
+                deleteStaleNativeOutputs(objectOutput, nativeExecutable);
+            } else if (request.requestNativeBuild()
+                && request.targetPlatform() == TargetPlatform.LINUX_X86_64
+                && verifiedAsm != null
+                && isLinuxHost()) {
+
+                Optional<Path> nasmExe = resolveToolExecutable(toolchain, "nasm");
+                Optional<Path> ldExe = resolveToolExecutable(toolchain, "ld");
+                Optional<Path> gccExe = resolveToolExecutable(toolchain, "gcc");
+
+                if (nasmExe.isEmpty()) {
+                    nativeMissingSummaryNote = " (native ELF64 skipped: nasm not found)";
+                    diagnostics.add(new CompilerDiagnostic(
+                        DiagnosticSeverity.WARNING,
+                        "RKCC-TOOLCHAIN",
+                        verifiedAsm,
+                        0,
+                        0,
+                        CompilationStage.TOOLCHAIN,
+                        "NASM assembler ('nasm') is not available; generated assembly only. Install nasm to build ELF64 executables.",
+                        "Missing tool: nasm"
+                    ));
+                } else if (ldExe.isEmpty() && gccExe.isEmpty()) {
+                    nativeMissingSummaryNote = " (native ELF64 skipped: linker ld/gcc not found)";
+                    diagnostics.add(new CompilerDiagnostic(
+                        DiagnosticSeverity.WARNING,
+                        "RKCC-TOOLCHAIN",
+                        verifiedAsm,
+                        0,
+                        0,
+                        CompilationStage.TOOLCHAIN,
+                        "No ELF64 linker ('ld' or 'gcc') is available; generated assembly only. Install binutils or gcc to link ELF64 executables.",
+                        "Missing tool: ld / gcc"
+                    ));
+                } else {
+                    List<String> asmCmd = List.of(
+                        nasmExe.get().toString(),
+                        "-f",
+                        "elf64",
+                        verifiedAsm.toString(),
+                        "-o",
+                        objectOutput.toString()
+                    );
+                    var asmOut = processManager.runBlocking(asmCmd, request.buildDirectory(), "", 30);
+                    stageTimings.put(CompilationStage.ASSEMBLER, asmOut.elapsedMs());
+                    appendOutput(stdoutLog, "[NASM]", asmOut.standardOutput());
+                    appendOutput(stderrLog, "[NASM]", asmOut.standardError());
+                    finalCompletedAt = asmOut.completedAt();
+
+                    if (asmOut.cancelled()) {
+                        deleteStaleNativeOutputs(objectOutput, nativeExecutable);
+                        return cancelledResult(
+                            request, capabilities, procOut.startedAt(), asmOut.completedAt(),
+                            asmCmd, stdoutLog.toString(), stderrLog.toString(),
+                            (System.nanoTime() - totalStartNs) / 1_000_000.0,
+                            assemblyText, verifiedAsm, parsed, "NASM assembly cancelled."
+                        );
+                    }
+
+                    boolean objReady = asmOut.completed()
+                        && asmOut.exitCode() == 0
+                        && Files.isRegularFile(objectOutput, LinkOption.NOFOLLOW_LINKS)
+                        && Files.size(objectOutput) > 0;
+                    if (!objReady) {
+                        deleteStaleNativeOutputs(objectOutput, nativeExecutable);
+                        succeeded = false;
+                        failedStage = CompilationStage.ASSEMBLER;
+                        finalExitCode = asmOut.exitCode() != 0 ? asmOut.exitCode() : -1;
+                        finalCommand = asmCmd;
+                        addNasmFailureDiagnostics(diagnostics, asmOut.standardError(), verifiedAsm, asmOut.exitCode());
+                    } else {
+                        long objSize = Files.size(objectOutput);
+                        totalBytes += objSize;
+                        artifacts.add(new CompilerArtifact(
+                            objectOutput,
+                            ArtifactType.OBJECT,
+                            objSize,
+                            Files.getLastModifiedTime(objectOutput).toInstant(),
+                            request.buildId(),
+                            false,
+                            false,
+                            "ELF64 relocatable object (nasm -f elf64)"
+                        ));
+
+                        List<String> linkCmd = buildLinuxLinkCommand(
+                            assemblyText,
+                            objectOutput,
+                            nativeExecutable,
+                            ldExe.orElse(null),
+                            gccExe.orElse(null)
+                        );
+                        var linkOut = processManager.runBlocking(linkCmd, request.buildDirectory(), "", 30);
+                        stageTimings.put(CompilationStage.LINKER, linkOut.elapsedMs());
+                        appendOutput(stdoutLog, "[LINKER]", linkOut.standardOutput());
+                        appendOutput(stderrLog, "[LINKER]", linkOut.standardError());
+                        finalCompletedAt = linkOut.completedAt();
+
+                        if (linkOut.cancelled()) {
+                            deleteStaleNativeOutputs(objectOutput, nativeExecutable);
+                            return cancelledResult(
+                                request, capabilities, procOut.startedAt(), linkOut.completedAt(),
+                                linkCmd, stdoutLog.toString(), stderrLog.toString(),
+                                (System.nanoTime() - totalStartNs) / 1_000_000.0,
+                                assemblyText, verifiedAsm, parsed, "Native linking cancelled."
+                            );
+                        }
+
+                        boolean elfReady = linkOut.completed()
+                            && linkOut.exitCode() == 0
+                            && Files.isRegularFile(nativeExecutable, LinkOption.NOFOLLOW_LINKS)
+                            && Files.size(nativeExecutable) > 0;
+                        if (!elfReady) {
+                            deleteIfRegular(nativeExecutable);
+                            succeeded = false;
+                            failedStage = CompilationStage.LINKER;
+                            finalExitCode = linkOut.exitCode() != 0 ? linkOut.exitCode() : -1;
+                            finalCommand = linkCmd;
+                            String linkErr = !linkOut.standardError().isBlank()
+                                ? linkOut.standardError().trim()
+                                : (!linkOut.standardOutput().isBlank()
+                                    ? linkOut.standardOutput().trim()
+                                    : "Native linker failed (exit " + linkOut.exitCode() + ").");
+                            diagnostics.add(new CompilerDiagnostic(
+                                DiagnosticSeverity.ERROR,
+                                "RKCC-LD",
+                                objectOutput,
+                                0,
+                                0,
+                                CompilationStage.LINKER,
+                                linkErr,
+                                linkErr
+                            ));
+                        } else {
+                            ensureExecutablePermission(nativeExecutable);
+                            long binSize = Files.size(nativeExecutable);
+                            totalBytes += binSize;
+                            artifacts.add(new CompilerArtifact(
+                                nativeExecutable,
+                                ArtifactType.NATIVE_EXECUTABLE,
+                                binSize,
+                                Files.getLastModifiedTime(nativeExecutable).toInstant(),
+                                request.buildId(),
+                                true,
+                                false,
+                                "Linux x86-64 ELF64 executable"
+                            ));
+                        }
+                    }
+                }
+            }
+
+            double totalElapsedMs = (System.nanoTime() - totalStartNs) / 1_000_000.0;
             CompilationMetrics metrics = new CompilationMetrics(
-                procOut.elapsedMs(),
+                totalElapsedMs,
                 parsed != null ? parsed.compilerReportedTotalMs() : null,
-                parsed != null ? parsed.stageTimingsMs() : Map.of(),
+                stageTimings,
                 totalBytes
             );
+
+            String summaryMessage = buildSummaryMessage(succeeded, failedStage, finalExitCode, totalElapsedMs, nativeMissingSummaryNote, artifacts);
 
             return new CompilationResult(
                 request.buildId(),
@@ -264,13 +491,13 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
                 request.buildDirectory(),
                 succeeded,
                 false,
-                procOut.exitCode(),
-                parsed != null ? parsed.failedStage() : (succeeded ? CompilationStage.UNKNOWN : CompilationStage.SYNTAX),
+                finalExitCode,
+                failedStage,
                 procOut.startedAt(),
-                procOut.completedAt(),
-                command,
-                procOut.standardOutput(),
-                procOut.standardError(),
+                finalCompletedAt,
+                finalCommand,
+                stdoutLog.toString(),
+                stderrLog.toString(),
                 diagnostics,
                 artifacts,
                 assemblyText,
@@ -285,11 +512,10 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
                 parsed != null && parsed.optimizationReport() != null
                     ? parsed.optimizationReport()
                     : OptimizationReport.unavailable(capabilities.optimization().unavailableReason()),
-                succeeded
-                    ? String.format("RKCC compiled cleanly in %.1f ms.", procOut.elapsedMs())
-                    : "RKCC compilation failed (exit " + procOut.exitCode() + ")."
+                summaryMessage
             );
         } catch (IOException ex) {
+            deleteStaleNativeOutputs(objectOutput, nativeExecutable);
             return failedResult(
                 request, started, command, "", ex.getMessage(), CompilationStage.TOOLCHAIN,
                 List.of(new CompilerDiagnostic(
@@ -307,7 +533,8 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
         ToolchainReport toolchain,
         CompilerProcessManager processManager
     ) {
-        if (!request.artifact().runnable() || !Files.isRegularFile(request.artifact().path())) {
+        Path executable = request.artifact().path();
+        if (!request.artifact().runnable() || !Files.isRegularFile(executable, LinkOption.NOFOLLOW_LINKS)) {
             return new ExecutionResult(
                 request.buildId(), false, false, -1, Instant.now(), Instant.now(), List.of(),
                 "", "Native Linux ELF64 assembly cannot execute directly without assembling and linking on Linux/WSL.",
@@ -315,11 +542,30 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
                 "Execution unavailable: assemble and link ELF64 under Linux/WSL with nasm + ld/gcc."
             );
         }
+        if (isLinuxHost()) {
+            ensureExecutablePermission(executable);
+            if (!Files.isExecutable(executable)) {
+                return new ExecutionResult(
+                    request.buildId(), false, false, -1, Instant.now(), Instant.now(), List.of(executable.toString()),
+                    "", "Native ELF64 binary is not marked executable: " + executable,
+                    new ExecutionMetrics(0, null, -1),
+                    "Native execution blocked: file lacks execute permission."
+                );
+            }
+        }
         List<String> cmd = new ArrayList<>();
-        cmd.add(request.artifact().path().toString());
+        cmd.add(executable.toString());
         cmd.addAll(request.programArgs());
         try {
             var out = processManager.runBlocking(cmd, request.workingDirectory(), request.standardInput(), 30);
+            String summary;
+            if (out.cancelled()) {
+                summary = "Execution cancelled.";
+            } else if (out.timedOut()) {
+                summary = "Native execution timed out.";
+            } else {
+                summary = "Native execution exited with " + out.exitCode();
+            }
             return new ExecutionResult(
                 request.buildId(),
                 out.completed() && out.exitCode() == 0,
@@ -331,7 +577,7 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
                 out.standardOutput(),
                 out.standardError(),
                 new ExecutionMetrics(out.elapsedMs(), null, out.exitCode()),
-                out.cancelled() ? "Execution cancelled." : "Native execution exited with " + out.exitCode()
+                summary
             );
         } catch (IOException ex) {
             return new ExecutionResult(
@@ -449,5 +695,188 @@ public final class RkccJavaCompilerProvider implements CompilerProvider {
     private static String stripExtension(String fileName) {
         int dot = fileName.lastIndexOf('.');
         return dot > 0 ? fileName.substring(0, dot) : fileName;
+    }
+
+    private static Optional<Path> resolveToolExecutable(ToolchainReport toolchain, String toolId) {
+        return toolchain.find(toolId)
+            .filter(t -> t.available() && t.executableOrLocation() != null)
+            .map(t -> t.executableOrLocation().toAbsolutePath().normalize());
+    }
+
+    static List<String> buildLinuxLinkCommand(
+        String assemblyText,
+        Path objectOutput,
+        Path nativeExecutable,
+        Path ldExe,
+        Path gccExe
+    ) {
+        String text = assemblyText == null ? "" : assemblyText;
+        boolean declaresStart = START_SYMBOL_PATTERN.matcher(text).find();
+        boolean declaresMain = MAIN_SYMBOL_PATTERN.matcher(text).find();
+        if (!declaresStart && declaresMain && gccExe != null) {
+            return List.of(
+                gccExe.toString(),
+                "-no-pie",
+                "-o",
+                nativeExecutable.toString(),
+                objectOutput.toString(),
+                "-lm"
+            );
+        }
+        if (ldExe != null) {
+            return List.of(
+                ldExe.toString(),
+                "-o",
+                nativeExecutable.toString(),
+                objectOutput.toString()
+            );
+        }
+        return List.of(
+            gccExe.toString(),
+            "-nostdlib",
+            "-no-pie",
+            "-o",
+            nativeExecutable.toString(),
+            objectOutput.toString()
+        );
+    }
+
+    private static void deleteStaleNativeOutputs(Path objectOutput, Path nativeExecutable) {
+        deleteIfRegular(objectOutput);
+        deleteIfRegular(nativeExecutable);
+    }
+
+    private static void deleteIfRegular(Path path) {
+        if (path == null) {
+            return;
+        }
+        try {
+            if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                Files.deleteIfExists(path);
+            }
+        } catch (IOException ignored) {
+            // Best-effort cleanup before compilation
+        }
+    }
+
+    private static void ensureExecutablePermission(Path executable) {
+        try {
+            Set<PosixFilePermission> perms = EnumSet.copyOf(Files.getPosixFilePermissions(executable));
+            if (perms.add(PosixFilePermission.OWNER_EXECUTE)) {
+                Files.setPosixFilePermissions(executable, perms);
+            }
+        } catch (UnsupportedOperationException | IOException ignored) {
+            executable.toFile().setExecutable(true, true);
+        }
+    }
+
+    private static void appendOutput(StringBuilder target, String label, String text) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        if (target.length() > 0 && target.charAt(target.length() - 1) != '\n') {
+            target.append('\n');
+        }
+        target.append(label).append(' ').append(text.trim()).append('\n');
+    }
+
+    private static void addNasmFailureDiagnostics(
+        List<CompilerDiagnostic> diagnostics,
+        String stderr,
+        Path asmFile,
+        int exitCode
+    ) {
+        if (stderr != null && !stderr.isBlank()) {
+            int added = 0;
+            for (String line : stderr.split("\\R")) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                Matcher m = NASM_ERROR_PATTERN.matcher(trimmed);
+                if (m.matches()) {
+                    int lineNo = 0;
+                    try {
+                        lineNo = Integer.parseInt(m.group(2));
+                    } catch (NumberFormatException ignored) {
+                        lineNo = 0;
+                    }
+                    DiagnosticSeverity sev = "warning".equalsIgnoreCase(m.group(3))
+                        ? DiagnosticSeverity.WARNING
+                        : DiagnosticSeverity.ERROR;
+                    diagnostics.add(new CompilerDiagnostic(
+                        sev, "NASM", asmFile, lineNo, 0,
+                        CompilationStage.ASSEMBLER, m.group(4).trim(), trimmed
+                    ));
+                    added++;
+                }
+            }
+            if (added > 0) {
+                return;
+            }
+            diagnostics.add(new CompilerDiagnostic(
+                DiagnosticSeverity.ERROR, "NASM", asmFile, 0, 0,
+                CompilationStage.ASSEMBLER, stderr.trim(), stderr.trim()
+            ));
+            return;
+        }
+        diagnostics.add(new CompilerDiagnostic(
+            DiagnosticSeverity.ERROR, "NASM", asmFile, 0, 0,
+            CompilationStage.ASSEMBLER, "NASM assembly failed (exit " + exitCode + ").",
+            "NASM exit " + exitCode
+        ));
+    }
+
+    private static String buildSummaryMessage(
+        boolean succeeded,
+        CompilationStage failedStage,
+        int exitCode,
+        double elapsedMs,
+        String nativeMissingSummaryNote,
+        List<CompilerArtifact> artifacts
+    ) {
+        if (succeeded) {
+            boolean hasElf = artifacts.stream().anyMatch(a -> a.type() == ArtifactType.NATIVE_EXECUTABLE && a.runnable());
+            if (hasElf) {
+                return String.format(Locale.ROOT, "RKCC compiled and linked ELF64 binary cleanly in %.1f ms.", elapsedMs);
+            }
+            return String.format(Locale.ROOT, "RKCC compiled cleanly in %.1f ms.%s", elapsedMs, nativeMissingSummaryNote);
+        }
+        return switch (failedStage) {
+            case ASSEMBLER -> "NASM assembly failed (exit " + exitCode + ").";
+            case LINKER -> "Native ELF64 linking failed (exit " + exitCode + ").";
+            default -> "RKCC compilation failed (exit " + exitCode + ").";
+        };
+    }
+
+    private CompilationResult cancelledResult(
+        CompilationRequest request,
+        CompilerCapabilities capabilities,
+        Instant startedAt,
+        Instant completedAt,
+        List<String> command,
+        String stdout,
+        String stderr,
+        double elapsedMs,
+        String assemblyText,
+        Path verifiedAsm,
+        CompilerContractResultParser.ParsedBackendPayload parsed,
+        String summary
+    ) {
+        return new CompilationResult(
+            request.buildId(), ID, displayName(), capabilities.compilerVersion(),
+            request.targetPlatform(), request.sourceFile(), request.buildDirectory(),
+            false, true, -1, CompilationStage.UNKNOWN,
+            startedAt, completedAt, command,
+            stdout, stderr,
+            List.of(), List.of(), assemblyText, verifiedAsm,
+            parsed != null ? parsed.tokens() : List.of(),
+            parsed != null ? parsed.astRoot() : null,
+            parsed != null ? parsed.irArtifacts() : List.of(),
+            CompilationMetrics.editorOnly(elapsedMs, 0),
+            AccelerationReport.unavailable("Compilation cancelled."),
+            OptimizationReport.unavailable("Compilation cancelled."),
+            summary
+        );
     }
 }

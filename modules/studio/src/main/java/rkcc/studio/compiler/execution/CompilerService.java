@@ -310,10 +310,15 @@ public final class CompilerService {
             }
             Optional<CompilerArtifact> runnable = latest.findRunnableArtifact();
             if (runnable.isEmpty()) {
+                String missingToolMsg = latest.diagnostics().stream()
+                    .filter(d -> "RKCC-TOOLCHAIN".equals(d.code()))
+                    .map(d -> d.message())
+                    .findFirst()
+                    .orElse("No runnable artifact for target " + latest.targetPlatform().displayName()
+                        + ". (Linux ELF64 .asm requires NASM + linker under Linux/WSL.)");
                 ExecutionResult blocked = new ExecutionResult(
                     latest.buildId(), false, false, -1, Instant.now(), Instant.now(), List.of(),
-                    "", "No runnable artifact for target " + latest.targetPlatform().displayName()
-                        + ". (Linux ELF64 .asm requires NASM + linker under Linux/WSL.)",
+                    "", missingToolMsg,
                     null, "No runnable artifact produced."
                 );
                 executionListeners.forEach(l -> l.accept(blocked));
