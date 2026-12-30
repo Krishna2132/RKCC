@@ -23,7 +23,6 @@ import rkcc.compiler.graph.ControlFlowGraphBuilder;
 import rkcc.compiler.graph.DependencyGraph;
 import rkcc.compiler.graph.DependencyGraphBuilder;
 import rkcc.compiler.ir.AstToTacGenerator;
-import rkcc.compiler.ir.OptimizationLevel;
 import rkcc.compiler.ir.TacOptimizer;
 import rkcc.compiler.ir.TacProgram;
 import rkcc.compiler.ir.TacValidator;
@@ -32,6 +31,7 @@ import rkcc.compiler.lexer.ListTokenStream;
 import rkcc.compiler.lexer.Token;
 import rkcc.compiler.metrics.CacheStatus;
 import rkcc.compiler.metrics.CompilationMetrics;
+import rkcc.compiler.parser.BooleanTypeParser;
 import rkcc.compiler.parser.FloatingPointTypeParser;
 import rkcc.compiler.parser.IntegralTypeParser;
 import rkcc.compiler.parser.Parser;
@@ -42,16 +42,9 @@ import rkcc.compiler.semantic.SemanticAstOptimizer;
 import rkcc.compiler.semantic.SemanticNode;
 
 /**
- * Unified compiler pipeline orchestrating the real team modules in sequence:
- *
- * <pre>
- * Java Source -&gt; Lexer -&gt; TokenStream -&gt; Parser (with TypeRegistry)
- *             -&gt; AstSemanticAdapter -&gt; SemanticAnalyzer -&gt; X86AssemblyGenerator
- * </pre>
- *
- * <p>Each compilation runs with a fresh session-scoped {@link DiagnosticCollector}.
- * Compilation halts immediately on lexical or syntax failures, and skips assembly
- * generation whenever semantic or type validation produces errors.</p>
+ * Unified compiler pipeline combining modular PR #10 {@link CompilationPhase} contracts with
+ * PR #15 typed TAC/graphs/{@code -O1} optimization and PR #16 {@link CompilationCache} and
+ * nanosecond {@link CompilationMetrics}.
  */
 public final class CompilerPipeline {
 
@@ -70,12 +63,16 @@ public final class CompilerPipeline {
     private final ControlFlowGraphBuilder cfgBuilder;
     private final CallGraphBuilder callGraphBuilder;
     private final AstFormatter astFormatter;
+    private final LexicalAnalysisPhase lexicalPhase;
+    private final SyntaxAnalysisPhase syntaxPhase;
+    private final SemanticAnalysisPhase semanticPhase;
+    private final CodeGenerationPhase codeGenerationPhase;
     /** Optional result cache; {@code null} means every call runs the full pipeline. */
     private final CompilationCache cache;
 
     /**
      * Creates a pipeline wired with the default production team implementations
-     * and an integral {@link TypeRegistry} bound to {@link X86AssemblyGenerator}.
+     * and a {@link TypeRegistry} bound to {@link X86AssemblyGenerator}.
      */
     public CompilerPipeline() {
         this(createDefaultAssemblyGenerator());
@@ -166,6 +163,10 @@ public final class CompilerPipeline {
         this.cfgBuilder = new ControlFlowGraphBuilder();
         this.callGraphBuilder = new CallGraphBuilder();
         this.astFormatter = new AstFormatter();
+        this.lexicalPhase = new LexicalAnalysisPhase(this.lexer);
+        this.syntaxPhase = new SyntaxAnalysisPhase(this.parser, this.astFormatter);
+        this.semanticPhase = new SemanticAnalysisPhase(this.semanticAdapter, this.semanticAnalyzer);
+        this.codeGenerationPhase = new CodeGenerationPhase(this.assemblyGenerator);
         this.cache = cache;
     }
 
@@ -194,7 +195,7 @@ public final class CompilerPipeline {
             throw new IllegalArgumentException("request must not be null");
         }
         if (cache == null) {
-            return compileMeasured(request);                       // metrics: cacheStatus NOT_USED
+            return compileMeasured(request);
         }
 
         long callStart = System.nanoTime();
@@ -214,22 +215,15 @@ public final class CompilerPipeline {
     }
 
     /**
-     * Runs a tiny integer + floating-point program through every stage (never touching the cache) so that class loading
-     * and JIT warm-up happen now instead of during the user's first real compilation.
-     *
-     * <p>Measured in fresh JVMs: the first real compile takes about 85-150 ms without this call and about 2-16 ms after it,
-     * but the warm-up itself costs about 125-205 ms. It therefore only helps when run <b>on a background thread at
-     * application start</b> (e.g. while Studio's window is opening), never right before a compile the user is waiting for.
-     * Safe to call from any thread, any number of times.
+     * Runs a tiny integer + floating-point program through every stage (never touching the cache) for JIT warmup.
      */
     public void warmUp() {
         compileMeasured(CompilationRequest.of("warmup",
                 "int a = 7; long b = 3L; double d = 1.5; float f = 2.5f; "
                         + "int c = (a + (int) d) * 3 - 1; double r = d * f + b;"));
-        compileMeasured(CompilationRequest.of("warmup-invalid", "int x = ;"));   // also exercises the failure path
+        compileMeasured(CompilationRequest.of("warmup-invalid", "int x = ;"));
     }
 
-    /** Runs the stages once, recording each stage's nanosecond duration into the returned result's metrics. */
     private CompilationResult compileMeasured(CompilationRequest request) {
         long start = System.nanoTime();
         StageClock clock = new StageClock();
@@ -243,7 +237,6 @@ public final class CompilerPipeline {
                 CompilationMetrics.NOT_MEASURED, CompilationMetrics.NOT_MEASURED, CompilationMetrics.NOT_MEASURED));
     }
 
-    /** Per-call stage durations; a stage that never ran stays {@link CompilationMetrics#NOT_MEASURED}. */
     private static final class StageClock {
         long lex = CompilationMetrics.NOT_MEASURED;
         long parse = CompilationMetrics.NOT_MEASURED;
@@ -259,7 +252,8 @@ public final class CompilerPipeline {
     }
 
     private CompilationResult compileStages(CompilationRequest request, StageClock clock) {
-        DiagnosticCollector diagnostics = new DiagnosticCollector();
+        CompilationContext context = new CompilationContext(request);
+        DiagnosticCollector diagnostics = context.diagnostics();
         List<Token> tokens = List.of();
         CompilationUnit ast = null;
         String formattedAst = null;
@@ -279,13 +273,12 @@ public final class CompilerPipeline {
         Long optNanos = null;
         Long asmGenNanos = null;
 
-        // Stage 1: Lexical analysis
+        // Stage 1: Lexical analysis phase
         long lexStart = System.nanoTime();
-        long stageStart = lexStart;
-        try {
-            tokens = lexer.tokenize(request.sourceCode(), diagnostics);
-        } catch (CompilerException ex) {
-            ensureDiagnosticRecorded(diagnostics, ex.getDiagnostic());
+        PhaseResult<List<Token>> lexicalResult = lexicalPhase.execute(null, context);
+        long lexEnd = System.nanoTime();
+        clock.lex = lexEnd - lexStart;
+        if (!lexicalResult.success()) {
             return failure(
                     request,
                     CompilationStage.LEXICAL_ANALYSIS,
@@ -303,14 +296,12 @@ public final class CompilerPipeline {
                             cfgGenNanos, optNanos, asmGenNanos, tacProgram, optimizedTacProgram,
                             dependencyGraph, controlFlowGraph),
                     diagnostics);
-        } finally {
-            clock.lex = System.nanoTime() - stageStart;
         }
-        long lexEnd = System.nanoTime();
+        tokens = lexicalResult.output().orElse(List.of());
 
-        // Stage 2: Syntax analysis
+        // Stage 2: Syntax analysis + separate AST formatting timing
         long parseStart = System.nanoTime();
-        stageStart = parseStart;
+        long stageStart = parseStart;
         try {
             ast = parser.parse(new ListTokenStream(tokens), diagnostics);
             long parseEnd = System.nanoTime();
@@ -339,42 +330,20 @@ public final class CompilerPipeline {
                     diagnostics);
         } finally {
             if (clock.parse == CompilationMetrics.NOT_MEASURED) {
-                clock.parse = System.nanoTime() - stageStart;      // the parser threw before finishing
+                clock.parse = System.nanoTime() - stageStart;
             }
         }
 
-        // Stage 3: Semantic analysis and type validation
+        // Stage 3: Semantic analysis phase
         long semStart = System.nanoTime();
-        stageStart = semStart;
-        try {
-            semanticNode = semanticAdapter.adapt(ast);
-            semanticResult = semanticAnalyzer.analyze(semanticNode, diagnostics);
-            semanticNanos = System.nanoTime() - semStart;
-        } catch (CompilerException ex) {
-            semanticNanos = System.nanoTime() - semStart;
-            ensureDiagnosticRecorded(diagnostics, ex.getDiagnostic());
-            return failure(
-                    request,
-                    CompilationStage.SEMANTIC_ANALYSIS,
-                    tokens,
-                    ast,
-                    formattedAst,
-                    semanticNode,
-                    semanticResult,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    buildMetrics(astGenNanos, semanticNanos, tacGenNanos, depGraphNanos,
-                            cfgGenNanos, optNanos, asmGenNanos, tacProgram, optimizedTacProgram,
-                            dependencyGraph, controlFlowGraph),
-                    diagnostics);
-        } finally {
-            clock.semantic = System.nanoTime() - stageStart;
+        PhaseResult<SemanticPhaseOutput> semPhaseResult = semanticPhase.execute(new SyntaxPhaseOutput(ast, formattedAst), context);
+        semanticNanos = System.nanoTime() - semStart;
+        clock.semantic = semanticNanos;
+        if (semPhaseResult.output().isPresent()) {
+            semanticNode = semPhaseResult.output().get().semanticNode();
+            semanticResult = semPhaseResult.output().get().semanticResult();
         }
-
-        if (!semanticResult.success() || diagnostics.hasErrors()) {
+        if (!semPhaseResult.success() || semanticResult == null || !semanticResult.success() || diagnostics.hasErrors()) {
             return failure(
                     request,
                     CompilationStage.SEMANTIC_ANALYSIS,
@@ -519,7 +488,7 @@ public final class CompilerPipeline {
                     diagnostics);
         }
 
-        // Stage 7: x86-64 assembly generation (legacy AST default at -O0; TAC backend or AST optimizer at -O1)
+        // Stage 7: x86-64 assembly generation (CodeGenerationPhase at -O0; TAC backend or AST optimizer at -O1)
         long asmStart = System.nanoTime();
         stageStart = asmStart;
         try {
@@ -548,7 +517,30 @@ public final class CompilerPipeline {
                         X86AssemblyGenerator.OutputMode.DEFAULT,
                         semOptLevel);
             } else {
-                assembly = assemblyGenerator.generate(semanticNode, semanticResult);
+                PhaseResult<String> cgResult = codeGenerationPhase.execute(
+                        new SemanticPhaseOutput(semanticNode, semanticResult), context);
+                if (!cgResult.success() || cgResult.output().isEmpty()) {
+                    asmGenNanos = System.nanoTime() - asmStart;
+                    clock.codegen = System.nanoTime() - stageStart;
+                    return failure(
+                            request,
+                            CompilationStage.CODE_GENERATION,
+                            tokens,
+                            ast,
+                            formattedAst,
+                            semanticNode,
+                            semanticResult,
+                            tacProgram,
+                            optimizedTacProgram,
+                            dependencyGraph,
+                            controlFlowGraph,
+                            callGraph,
+                            buildMetrics(astGenNanos, semanticNanos, tacGenNanos, depGraphNanos,
+                                    cfgGenNanos, optNanos, asmGenNanos, tacProgram, optimizedTacProgram,
+                                    dependencyGraph, controlFlowGraph),
+                            diagnostics);
+                }
+                assembly = cgResult.output().get();
             }
             asmGenNanos = System.nanoTime() - asmStart;
             clock.codegen = System.nanoTime() - stageStart;
@@ -601,18 +593,30 @@ public final class CompilerPipeline {
         }
     }
 
-    /**
-     * Returns the {@link TypeRegistry} configured for this pipeline.
-     */
+    /** Returns the {@link TypeRegistry} configured for this pipeline. */
     public TypeRegistry getTypeRegistry() {
         return typeRegistry;
     }
 
-    /**
-     * Returns the {@link X86AssemblyGenerator} configured for this pipeline.
-     */
+    /** Returns the {@link X86AssemblyGenerator} configured for this pipeline. */
     public X86AssemblyGenerator getAssemblyGenerator() {
         return assemblyGenerator;
+    }
+
+    public LexicalAnalysisPhase getLexicalPhase() {
+        return lexicalPhase;
+    }
+
+    public SyntaxAnalysisPhase getSyntaxPhase() {
+        return syntaxPhase;
+    }
+
+    public SemanticAnalysisPhase getSemanticPhase() {
+        return semanticPhase;
+    }
+
+    public CodeGenerationPhase getCodeGenerationPhase() {
+        return codeGenerationPhase;
     }
 
     private static X86AssemblyGenerator createDefaultAssemblyGenerator() {
@@ -623,6 +627,7 @@ public final class CompilerPipeline {
         TypeRegistry registry = new TypeRegistry();
         registry.register(new IntegralTypeParser(generator));
         registry.register(new FloatingPointTypeParser(generator));
+        registry.register(new BooleanTypeParser(generator));
         return registry;
     }
 
