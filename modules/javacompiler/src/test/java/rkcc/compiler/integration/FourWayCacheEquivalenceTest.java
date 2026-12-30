@@ -3,6 +3,7 @@ package rkcc.compiler.integration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -238,7 +239,45 @@ class FourWayCacheEquivalenceTest {
         return normalizeNewlines(out);
     }
 
-    private static void assertNativeMatchesJvm(String source, String jvmOut, String nativeOut, String label) {
+    @Test
+    void exactTypedFloatingComparatorRejectsDiscrepanciesAndPreservesSignedZero() {
+        String source = """
+                float f = 4.0f;
+                double d = 12500.0;
+                double tiny = 1e-12;
+                double sz = -0.0;
+                """;
+
+        // Equivalent decimal notation for integral float/double values must match exactly by typed IEEE-754 bits
+        assertNativeMatchesJvm(
+                source,
+                "f=4.0\nd=12500.0\ntiny=1.0E-12\nsz=-0.0\n",
+                "f=4\nd=12500\ntiny=1e-12\nsz=-0.0\n",
+                "exact-format");
+
+        // Signed zero mismatch must fail
+        assertThrows(AssertionError.class, () -> assertNativeMatchesJvm(
+                source,
+                "f=4.0\nd=12500.0\ntiny=1.0E-12\nsz=-0.0\n",
+                "f=4\nd=12500\ntiny=1e-12\nsz=0.0\n",
+                "signed-zero-mismatch"));
+
+        // Near-zero mismatch previously masked by 1e-9 floor must fail
+        assertThrows(AssertionError.class, () -> assertNativeMatchesJvm(
+                source,
+                "f=4.0\nd=12500.0\ntiny=1.0E-12\nsz=-0.0\n",
+                "f=4\nd=12500\ntiny=0.0\nsz=-0.0\n",
+                "near-zero-mismatch"));
+
+        // Small relative rounding discrepancy (1e-7) previously masked by 1e-6 relative tolerance must fail
+        assertThrows(AssertionError.class, () -> assertNativeMatchesJvm(
+                source,
+                "f=4.0\nd=1.0000001\ntiny=1.0E-12\nsz=-0.0\n",
+                "f=4\nd=1.0\ntiny=1e-12\nsz=-0.0\n",
+                "rounding-mismatch"));
+    }
+
+    static void assertNativeMatchesJvm(String source, String jvmOut, String nativeOut, String label) {
         String[] jvmLines = jvmOut.trim().split("\n");
         String[] nativeLines = nativeOut.trim().split("\n");
         assertEquals(jvmLines.length, nativeLines.length, label + " line count mismatch:\nJVM:\n" + jvmOut + "\nNative:\n" + nativeOut);
@@ -251,20 +290,33 @@ class FourWayCacheEquivalenceTest {
             String varName = jLine.substring(0, eq);
             String jVal = jLine.substring(eq + 1);
             String nVal = nLine.substring(eq + 1);
-            if (isFloatVar(source, varName) || isDoubleVar(source, varName)) {
-                if ("-0.0".equals(jVal) || "0.0".equals(jVal) || "NaN".equals(jVal)
-                        || "Infinity".equals(jVal) || "-Infinity".equals(jVal)) {
-                    assertEquals(jVal, nVal, label + " FP special mismatch for " + varName);
+            if (isFloatVar(source, varName)) {
+                if (isSpecialFloatingLiteral(jVal) || isSpecialFloatingLiteral(nVal)) {
+                    assertEquals(jVal, nVal, label + " float special mismatch for " + varName);
                 } else {
-                    double jNum = Double.parseDouble(jVal);
-                    double nNum = Double.parseDouble(nVal);
-                    double tol = Math.max(1e-9, Math.abs(jNum) * 1e-6);
-                    assertEquals(jNum, nNum, tol, label + " numeric FP mismatch for " + varName);
+                    float jFloat = Float.parseFloat(jVal);
+                    float nFloat = Float.parseFloat(nVal);
+                    assertEquals(Float.floatToRawIntBits(jFloat), Float.floatToRawIntBits(nFloat),
+                            label + " exact float bit mismatch for " + varName + " (jvm=" + jVal + ", native=" + nVal + ")");
+                }
+            } else if (isDoubleVar(source, varName)) {
+                if (isSpecialFloatingLiteral(jVal) || isSpecialFloatingLiteral(nVal)) {
+                    assertEquals(jVal, nVal, label + " double special mismatch for " + varName);
+                } else {
+                    double jDouble = Double.parseDouble(jVal);
+                    double nDouble = Double.parseDouble(nVal);
+                    assertEquals(Double.doubleToRawLongBits(jDouble), Double.doubleToRawLongBits(nDouble),
+                            label + " exact double bit mismatch for " + varName + " (jvm=" + jVal + ", native=" + nVal + ")");
                 }
             } else {
                 assertEquals(jVal, nVal, label + " integer value mismatch for " + varName);
             }
         }
+    }
+
+    private static boolean isSpecialFloatingLiteral(String raw) {
+        return "-0.0".equals(raw) || "0.0".equals(raw) || "NaN".equals(raw)
+                || "Infinity".equals(raw) || "-Infinity".equals(raw);
     }
 
     private static boolean isStrictNativeMode() {
