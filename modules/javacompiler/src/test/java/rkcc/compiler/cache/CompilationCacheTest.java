@@ -165,6 +165,31 @@ class CompilationCacheTest {
     }
 
     @Test
+    void clearDuringInFlightCompilationPreventsStaleRepopulation() throws Exception {
+        CompilationCache cache = new CompilationCache();
+        CountDownLatch inFlight = new CountDownLatch(1);
+        CountDownLatch allowFinish = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<CompilationCache.Lookup> pending = pool.submit(() -> cache.getOrCompute(key("stale"), () -> {
+                inFlight.countDown();
+                await(allowFinish);
+                return result("old-build");
+            }));
+            assertTrue(inFlight.await(5, TimeUnit.SECONDS));
+            cache.clear();
+            allowFinish.countDown();
+            CompilationCache.Lookup completed = pending.get(5, TimeUnit.SECONDS);
+            assertFalse(completed.hit());
+            assertEquals("asm-old-build", completed.result().assembly().orElseThrow());
+            assertEquals(0, cache.size(), "Cleared cache must not be repopulated by an obsolete in-flight build");
+            assertTrue(cache.peek(key("stale")).isEmpty());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void rejectsInvalidArguments() {
         assertThrows(IllegalArgumentException.class, () -> new CompilationCache(0));
         CompilationCache cache = new CompilationCache();

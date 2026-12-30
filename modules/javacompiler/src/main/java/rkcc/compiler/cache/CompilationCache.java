@@ -38,6 +38,7 @@ public final class CompilationCache {
     private final int maxEntries;
     private final Object lock = new Object();
     private final LinkedHashMap<CacheKey, CompilationResult> entries;
+    private long generation = 0L;
     private final ConcurrentHashMap<CacheKey, CompletableFuture<CompilationResult>> inFlight = new ConcurrentHashMap<>();
     private final LongAdder hits = new LongAdder();
     private final LongAdder misses = new LongAdder();
@@ -99,16 +100,20 @@ public final class CompilationCache {
             return awaitOther(running);
         }
         try {
-            cached = peekLocked(key);                    // another thread may have finished between our check and putIfAbsent
-            if (cached != null) {
-                mine.complete(cached);
-                hits.increment();
-                return new Lookup(cached, true);
+            long startGeneration;
+            synchronized (lock) {
+                cached = entries.get(key);
+                if (cached != null) {
+                    mine.complete(cached);
+                    hits.increment();
+                    return new Lookup(cached, true);
+                }
+                startGeneration = generation;
             }
             misses.increment();
             CompilationResult computed = compute.get();
             Objects.requireNonNull(computed, "compute returned null");
-            put(key, computed);
+            putIfSameGeneration(key, computed, startGeneration);
             mine.complete(computed);
             return new Lookup(computed, false);
         } catch (RuntimeException | Error e) {
@@ -133,6 +138,14 @@ public final class CompilationCache {
         }
     }
 
+    private void putIfSameGeneration(CacheKey key, CompilationResult result, long expectedGeneration) {
+        synchronized (lock) {
+            if (generation == expectedGeneration) {
+                entries.put(key, result);
+            }
+        }
+    }
+
     private CompilationResult peekLocked(CacheKey key) {
         synchronized (lock) {
             return entries.get(key);
@@ -142,6 +155,7 @@ public final class CompilationCache {
     public void clear() {
         synchronized (lock) {
             entries.clear();
+            generation++;
         }
     }
 
