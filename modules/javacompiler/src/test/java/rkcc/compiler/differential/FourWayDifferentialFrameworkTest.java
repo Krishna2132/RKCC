@@ -12,13 +12,18 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import rkcc.compiler.cache.CompilationCache;
 import rkcc.compiler.codegen.NativeExecutionService;
 import rkcc.compiler.codegen.NativeTestPreconditions;
 import rkcc.compiler.codegen.NativeToolchainDetector;
 import rkcc.compiler.codegen.ProcessExecutionResult;
 import rkcc.compiler.codegen.ToolchainAvailability;
 import rkcc.compiler.differential.DifferentialTestCase.OutputVar;
+import rkcc.compiler.diagnostics.DiagnosticCode;
+import rkcc.compiler.integration.CompilationResult;
+import rkcc.compiler.integration.CompilationStage;
 import rkcc.compiler.integration.CompilerPipeline;
+import rkcc.compiler.metrics.CacheStatus;
 
 /**
  * Self-tests and four-way differential smoke verification for the reusable
@@ -221,6 +226,59 @@ class FourWayDifferentialFrameworkTest {
             assertEquals(DifferentialStatus.PASS, res.overallStatus(), () -> res.summary()
                     + "\n" + new DifferentialReportWriter().formatTextReport(res));
         }
+    }
+
+    @Test
+    void cacheAwareFourWayDifferentialVerificationPreservesEquivalenceAndBackendIsolation(@TempDir Path tempDir)
+            throws Exception {
+        CompilationCache cache = new CompilationCache(32);
+        CompilerPipeline cachedPipeline = new CompilerPipeline(cache);
+        DifferentialVerificationRunner runner = new DifferentialVerificationRunner(
+                new JvmReferenceExecutor(),
+                new RkccNativeExecutor(cachedPipeline, LIVE_TOOLCHAIN),
+                new OutputComparator(),
+                new DifferentialReportWriter(),
+                "cache-aware");
+
+        DifferentialTestCase numeric = coreSmokeCases().get(0);
+        DifferentialComparisonResult cold = runner.verifyFourWay(numeric, tempDir, null);
+        assertEquals(CompilerConfiguration.values().length, cache.size());
+        assertEquals(4L, cache.stats().misses());
+        assertEquals(0L, cache.stats().hits());
+
+        DifferentialComparisonResult warm = runner.verifyFourWay(numeric, tempDir, null);
+        assertEquals(4L, cache.stats().hits());
+        for (CompilerConfiguration cfg : CompilerConfiguration.values()) {
+            BackendExecutionRecord cRec = cold.backendResults().get(cfg);
+            BackendExecutionRecord wRec = warm.backendResults().get(cfg);
+            assertEquals(cRec.assembly(), wRec.assembly(), "Cached assembly diverged for " + cfg);
+            assertEquals(cRec.stdout(), wRec.stdout(), "Cached stdout diverged for " + cfg);
+            if (LIVE_TOOLCHAIN.available()) {
+                assertEquals(DifferentialStatus.PASS, wRec.status());
+            } else {
+                assertEquals(DifferentialStatus.ENVIRONMENT_UNAVAILABLE, wRec.status());
+            }
+        }
+
+        // Control-flow compiled under Default must never satisfy an explicit TAC request from cache
+        String cfSrc = "boolean ok = true;\nif (ok) { ok = false; }\n";
+        CompilationResult defRes = cachedPipeline.compile(
+                CompilerConfiguration.DEFAULT_O0.toCompilationRequest("CfCache.java", cfSrc));
+        assertTrue(defRes.success());
+        assertEquals(CacheStatus.MISS, defRes.accelerationMetrics().orElseThrow().cacheStatus());
+
+        CompilationResult tacRes = cachedPipeline.compile(
+                CompilerConfiguration.TAC_O0.toCompilationRequest("CfCache.java", cfSrc));
+        assertFalse(tacRes.success());
+        assertEquals(CacheStatus.MISS, tacRes.accelerationMetrics().orElseThrow().cacheStatus());
+        assertEquals(CompilationStage.IR_GENERATION, tacRes.failedStage().orElseThrow());
+        assertEquals(DiagnosticCode.GEN_UNSUPPORTED_OPERATION, tacRes.diagnostics().get(0).code());
+
+        CompilationResult tacHit = cachedPipeline.compile(
+                CompilerConfiguration.TAC_O0.toCompilationRequest("CfCache.java", cfSrc));
+        assertFalse(tacHit.success());
+        assertEquals(CacheStatus.HIT, tacHit.accelerationMetrics().orElseThrow().cacheStatus());
+        assertEquals(tacRes.diagnostics(), tacHit.diagnostics());
     }
 
     private static List<DifferentialTestCase> coreSmokeCases() {
