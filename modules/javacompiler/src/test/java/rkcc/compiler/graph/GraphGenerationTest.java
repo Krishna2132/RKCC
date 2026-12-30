@@ -141,4 +141,27 @@ class GraphGenerationTest {
         assertTrue(synthetic.edges().stream().anyMatch(
                 e -> e.kind() == CallGraph.CallKind.DIRECT && e.callSiteCount() == 2));
     }
+
+    @Test
+    void buildsMultiBlockCfgAndLoopDependenciesFromRealJavaControlFlow() {
+        String source = """
+                int sum = 0;
+                for (int i = 0; i < 5; i++) {
+                    if (i == 2) {
+                        continue;
+                    }
+                    sum = sum + i;
+                }
+                """;
+        TacProgram tac = compile(source);
+        ControlFlowGraph cfg = CFG_BUILDER.build(tac);
+        cfg.validate();
+        assertTrue(cfg.hasLoops());
+        assertFalse(cfg.backEdges().isEmpty());
+        assertEquals(List.of("do-while", "switch", "try/catch"), cfg.unsupportedControlFlowFeatures());
+
+        DependencyGraph dep = DEP_BUILDER.build(tac, cfg);
+        dep.validateAgainst(tac);
+        assertTrue(dep.edges().stream().anyMatch(DependencyGraph.Edge::interBlock));
+    }
 }

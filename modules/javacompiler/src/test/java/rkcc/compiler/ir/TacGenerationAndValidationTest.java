@@ -19,6 +19,7 @@ import rkcc.compiler.parser.Parser;
 import rkcc.compiler.semantic.SemanticAnalysisResult;
 import rkcc.compiler.semantic.SemanticAnalyzer;
 import rkcc.compiler.semantic.SemanticNode;
+import rkcc.compiler.types.BooleanType;
 import rkcc.compiler.types.FloatingPointType;
 import rkcc.compiler.types.IntegerType;
 
@@ -146,5 +147,61 @@ class TacGenerationAndValidationTest {
         assertTrue(result.diagnostics().stream().anyMatch(d -> d.code() == DiagnosticCode.IR_VALIDATION_ERROR));
         assertTrue(result.diagnostics().stream().anyMatch(d -> d.code() == DiagnosticCode.IR_TYPE_MISMATCH));
         assertTrue(result.diagnostics().stream().anyMatch(d -> d.code() == DiagnosticCode.IR_INVALID_BRANCH_TARGET));
+    }
+
+    @Test
+    void lowersBooleanRelationalShortCircuitLoopsUpdatesAndValidates() {
+        String source = """
+                boolean flag = true;
+                int x = 10;
+                int z = 0;
+                boolean sc = (z != 0) && ((x / z) > 1);
+                boolean disj = !flag || (x >= 10);
+                int sum = 0;
+                for (int i = 0; i < 6; i++) {
+                    if (i == 1) {
+                        continue;
+                    }
+                    if (i == 4) {
+                        break;
+                    }
+                    sum = sum + i;
+                }
+                int w = 0;
+                while (w < 3) {
+                    w++;
+                }
+                """;
+        TacProgram tac = compileToTac(source);
+        assertTrue(tac.basicBlocks().size() >= 6);
+        assertTrue(tac.instructions().stream().anyMatch(i -> i.opcode() == TacOpcode.LOGICAL_NOT));
+        assertTrue(tac.instructions().stream().anyMatch(i -> i.opcode() == TacOpcode.NE));
+        assertTrue(tac.instructions().stream().anyMatch(i -> i.opcode() == TacOpcode.GE));
+        assertTrue(tac.instructions().stream().anyMatch(i -> i.opcode() == TacOpcode.LT));
+        assertTrue(tac.instructions().stream().anyMatch(i -> i.opcode() == TacOpcode.BRANCH_IF_FALSE));
+        assertTrue(tac.instructions().stream().anyMatch(i -> i.opcode() == TacOpcode.BRANCH_IF_TRUE));
+        assertTrue(tac.instructions().stream().anyMatch(i -> i.opcode() == TacOpcode.JUMP));
+        assertTrue(FORMATTER.format(tac).contains(": boolean"));
+    }
+
+    @Test
+    void validatorRejectsInvalidBooleanAndRelationalTypes() {
+        TacOperand.TempOperand tBool = new TacOperand.TempOperand("t0", 0, BooleanType.BOOLEAN);
+        TacOperand.ConstantOperand c1 = TacOperand.ConstantOperand.ofIntegral(IntegerType.INT, BigInteger.ONE);
+        TacOperand.ConstantOperand bTrue = TacOperand.ConstantOperand.ofBoolean(true);
+        TacOperand.ConstantOperand bFalse = TacOperand.ConstantOperand.ofBoolean(false);
+        TacMetadata meta = TacMetadata.of(new SourceLocation(1, 1, 0), "B0", false);
+
+        TacProgram badRel = TacProgram.fromInstructions(
+                "badRel.java",
+                List.of(
+                        TacInstruction.binary(0, TacOpcode.LT, tBool, bTrue, bFalse, BooleanType.BOOLEAN, meta),
+                        TacInstruction.unary(1, TacOpcode.LOGICAL_NOT, tBool, c1, BooleanType.BOOLEAN, meta)),
+                1,
+                List.of(),
+                List.of());
+        TacValidator.ValidationResult res = VALIDATOR.validate(badRel);
+        assertFalse(res.valid());
+        assertTrue(res.diagnostics().stream().anyMatch(d -> d.code() == DiagnosticCode.IR_TYPE_MISMATCH));
     }
 }

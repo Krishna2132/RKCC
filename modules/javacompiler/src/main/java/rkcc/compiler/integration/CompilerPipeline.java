@@ -370,7 +370,7 @@ public final class CompilerPipeline {
                     DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
                     DiagnosticSeverity.ERROR,
                     CompilerPhase.IR_GENERATION,
-                    "Typed TAC backend does not yet support boolean expressions or structured control-flow statements; use the default backend.",
+                    "Typed TAC backend does not support this language construct; verify supported subset or use a supported construct.",
                     null));
             return failure(
                     request,

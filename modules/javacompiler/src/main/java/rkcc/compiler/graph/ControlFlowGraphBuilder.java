@@ -27,7 +27,7 @@ public final class ControlFlowGraphBuilder {
     public static final String ENTRY_ID = "ENTRY";
     public static final String EXIT_ID = "EXIT";
     private static final List<String> UNSUPPORTED_JAVA_CONTROL_FLOW =
-            List.of("if/else", "while/do-while", "for", "switch", "try/catch");
+            List.of("do-while", "switch", "try/catch");
 
     public ControlFlowGraph build(TacProgram program) {
         Objects.requireNonNull(program, "program must not be null");
