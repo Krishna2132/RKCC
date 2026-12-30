@@ -36,6 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -61,12 +62,17 @@ public final class CompilerService {
 
     private final ObjectProperty<CompilationState> stateProperty = new SimpleObjectProperty<>(CompilationState.IDLE);
     private final AtomicBoolean benchmarkCancelFlag = new AtomicBoolean(false);
+    private final AtomicLong compileSequence = new AtomicLong(0L);
     private final List<Consumer<CompilationResult>> compilationListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<ExecutionResult>> executionListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<BenchmarkResult>> benchmarkListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<String>> consoleListeners = new CopyOnWriteArrayList<>();
 
     private volatile Path currentWorkspaceRoot;
+    private volatile boolean activeDocumentContextTracked;
+    private volatile UUID activeDocumentId;
+    private volatile long activeDocumentRevision;
+    private volatile Path activeSourcePath;
     private volatile CompilerConfiguration configuration;
     private volatile ToolchainReport latestToolchain;
     private volatile CompilerCapabilities activeCapabilities;
@@ -148,6 +154,33 @@ public final class CompilerService {
 
     public Optional<AssemblyComparison> latestAssemblyComparison() {
         return Optional.ofNullable(latestAssemblyComparison);
+    }
+
+    public void updateActiveDocumentContext(UUID documentId, long documentRevision, Path sourcePath) {
+        this.activeDocumentContextTracked = true;
+        this.activeDocumentId = documentId;
+        this.activeDocumentRevision = Math.max(0L, documentRevision);
+        this.activeSourcePath = sourcePath != null ? sourcePath.toAbsolutePath().normalize() : null;
+        CompilationResult latest = this.latestCompilation;
+        if (latest != null && !latest.stale() && !matchesActiveContext(latest)) {
+            this.latestCompilation = latest.markStale();
+        }
+    }
+
+    public boolean matchesActiveContext(CompilationResult result) {
+        if (result == null || result.stale()) {
+            return false;
+        }
+        if (!activeDocumentContextTracked) {
+            return true;
+        }
+        UUID ctxDocId = this.activeDocumentId;
+        long ctxRev = this.activeDocumentRevision;
+        Path ctxPath = this.activeSourcePath;
+        if (ctxDocId == null && ctxPath == null) {
+            return result.documentId() == null;
+        }
+        return result.matchesDocumentContext(ctxDocId, ctxRev, ctxPath);
     }
 
     public void addCompilationListener(Consumer<CompilationResult> listener) {
@@ -232,13 +265,56 @@ public final class CompilerService {
         AccelerationConfiguration accelOverride,
         OptimizationConfiguration optOverride
     ) {
-        return CompletableFuture.supplyAsync(() -> compileBlocking(sourceFile, accelOverride, optOverride), executor);
+        return compileAsync(sourceFile, null, 0L, null, accelOverride, optOverride);
+    }
+
+    public CompletableFuture<CompilationResult> compileAsync(
+        Path sourceFile,
+        UUID documentId,
+        long documentRevision,
+        String sourceSnapshot,
+        AccelerationConfiguration accelOverride,
+        OptimizationConfiguration optOverride
+    ) {
+        long requestSeq = compileSequence.incrementAndGet();
+        return CompletableFuture.supplyAsync(
+            () -> compileBlockingInternal(
+                sourceFile, documentId, documentRevision, sourceSnapshot, accelOverride, optOverride, requestSeq
+            ),
+            executor
+        );
     }
 
     public CompilationResult compileBlocking(
         Path sourceFile,
         AccelerationConfiguration accelOverride,
         OptimizationConfiguration optOverride
+    ) {
+        return compileBlocking(sourceFile, null, 0L, null, accelOverride, optOverride);
+    }
+
+    public CompilationResult compileBlocking(
+        Path sourceFile,
+        UUID documentId,
+        long documentRevision,
+        String sourceSnapshot,
+        AccelerationConfiguration accelOverride,
+        OptimizationConfiguration optOverride
+    ) {
+        long requestSeq = compileSequence.incrementAndGet();
+        return compileBlockingInternal(
+            sourceFile, documentId, documentRevision, sourceSnapshot, accelOverride, optOverride, requestSeq
+        );
+    }
+
+    private CompilationResult compileBlockingInternal(
+        Path sourceFile,
+        UUID documentId,
+        long documentRevision,
+        String sourceSnapshot,
+        AccelerationConfiguration accelOverride,
+        OptimizationConfiguration optOverride,
+        long requestSeq
     ) {
         Objects.requireNonNull(sourceFile, "sourceFile must not be null");
         processManager.clearCancellation();
@@ -271,39 +347,52 @@ public final class CompilerService {
             optOverride != null ? optOverride : cfg.optimization(),
             true,
             false
-        );
+        ).withDocumentSnapshot(documentId, documentRevision, sourceSnapshot);
 
         stateProperty.set(CompilationState.COMPILING);
         emitConsole("[" + Instant.now() + "] Compiling " + sourceFile.getFileName()
             + " via " + provider.displayName() + "...");
 
-        CompilationResult result = provider.compile(req, toolchain, caps, processManager);
-        this.latestCompilation = result;
-        performanceHistory.recordCompilation(result);
+        CompilationResult rawResult = provider.compile(req, toolchain, caps, processManager);
+        CompilationResult boundResult = rawResult.withBinding(
+            req.documentId(), req.documentRevision(), req.sourceSnapshotHash(), requestSeq);
 
-        if (result.cancelled()) {
+        boolean superseded = (compileSequence.get() != requestSeq) || !matchesActiveContext(boundResult);
+        if (superseded) {
+            CompilationResult staleResult = boundResult.markStale();
+            invalidatePreviousArtifacts();
+            stateProperty.set(CompilationState.IDLE);
+            emitConsole("  [STALE] Discarded outdated compilation result for " + sourceFile.getFileName()
+                + " (superseded by newer edit or tab switch).");
+            return staleResult;
+        }
+
+        this.latestCompilation = boundResult;
+        performanceHistory.recordCompilation(boundResult);
+
+        if (boundResult.cancelled()) {
             stateProperty.set(CompilationState.CANCELLED);
-        } else if (result.success()) {
+        } else if (boundResult.success()) {
             stateProperty.set(CompilationState.COMPLETED);
         } else {
             stateProperty.set(CompilationState.FAILED);
         }
 
-        emitConsole("  Command: " + String.join(" ", result.executedCommand()));
-        emitConsole("  Result: " + result.summaryMessage());
-        compilationListeners.forEach(l -> l.accept(result));
-        return result;
+        emitConsole("  Command: " + String.join(" ", boundResult.executedCommand()));
+        emitConsole("  Result: " + boundResult.summaryMessage());
+        compilationListeners.forEach(l -> l.accept(boundResult));
+        return boundResult;
     }
 
     public CompletableFuture<ExecutionResult> runLastSuccessfulBuildAsync(List<String> programArgs, String stdin) {
         return CompletableFuture.supplyAsync(() -> {
             processManager.clearCancellation();
             CompilationResult latest = this.latestCompilation;
-            if (latest == null || !latest.success() || latest.cancelled()) {
+            if (latest == null || !latest.success() || latest.cancelled() || latest.stale() || !matchesActiveContext(latest)) {
                 ExecutionResult blocked = new ExecutionResult(
-                    "", false, false, -1, Instant.now(), Instant.now(), List.of(),
-                    "", "Cannot execute: no valid successful compilation result exists for the active build.",
-                    null, "Execution blocked cleanly (compile successfully first)."
+                    latest != null ? latest.buildId() : "", false, false, -1, Instant.now(), Instant.now(), List.of(),
+                    "", "Cannot execute: active build is missing or stale after source edit or tab switch.",
+                    null, "Execution blocked cleanly (compile the active source again first)."
                 );
                 executionListeners.forEach(l -> l.accept(blocked));
                 return blocked;
@@ -356,12 +445,25 @@ public final class CompilerService {
     }
 
     public CompletableFuture<ExecutionResult> compileAndRunAsync(Path sourceFile, List<String> programArgs, String stdin) {
-        return compileAsync(sourceFile, null, null).thenCompose(compRes -> {
-            if (!compRes.success() || compRes.cancelled()) {
+        return compileAndRunAsync(sourceFile, null, 0L, null, programArgs, stdin);
+    }
+
+    public CompletableFuture<ExecutionResult> compileAndRunAsync(
+        Path sourceFile,
+        UUID documentId,
+        long documentRevision,
+        String sourceSnapshot,
+        List<String> programArgs,
+        String stdin
+    ) {
+        return compileAsync(sourceFile, documentId, documentRevision, sourceSnapshot, null, null).thenCompose(compRes -> {
+            if (!compRes.success() || compRes.cancelled() || compRes.stale()) {
                 return CompletableFuture.completedFuture(new ExecutionResult(
                     compRes.buildId(), false, compRes.cancelled(), compRes.exitCode(),
                     compRes.startedAt(), compRes.completedAt(), List.of(), "",
-                    compRes.cancelled() ? "Compile & Run cancelled." : "Compilation failed; execution skipped safely.",
+                    compRes.stale()
+                        ? "Execution skipped safely: compilation result is stale after source edit or tab switch."
+                        : (compRes.cancelled() ? "Compile & Run cancelled." : "Compilation failed; execution skipped safely."),
                     null,
                     compRes.summaryMessage()
                 ));
@@ -569,7 +671,17 @@ public final class CompilerService {
     }
 
     public CompletableFuture<CompilationResult> rebuildAsync(Path sourceFile) {
-        return cleanBuildAsync(sourceFile).thenCompose(clean -> compileAsync(sourceFile, null, null));
+        return rebuildAsync(sourceFile, null, 0L, null);
+    }
+
+    public CompletableFuture<CompilationResult> rebuildAsync(
+        Path sourceFile,
+        UUID documentId,
+        long documentRevision,
+        String sourceSnapshot
+    ) {
+        return cleanBuildAsync(sourceFile).thenCompose(
+            clean -> compileAsync(sourceFile, documentId, documentRevision, sourceSnapshot, null, null));
     }
 
     public CompletableFuture<CompilerProcessManager.ProcessOutput> runCommandInWorkspaceAsync(
@@ -670,17 +782,8 @@ public final class CompilerService {
 
     private void invalidatePreviousArtifacts() {
         CompilationResult prev = this.latestCompilation;
-        if (prev != null && !prev.artifacts().isEmpty()) {
-            List<CompilerArtifact> stale = prev.artifacts().stream().map(CompilerArtifact::markStale).toList();
-            this.latestCompilation = new CompilationResult(
-                prev.buildId(), prev.providerId(), prev.providerDisplayName(), prev.compilerVersion(),
-                prev.targetPlatform(), prev.sourceFile(), prev.buildDirectory(), false, prev.cancelled(),
-                prev.exitCode(), prev.failedStage(), prev.startedAt(), prev.completedAt(),
-                prev.executedCommand(), prev.standardOutput(), prev.standardError(), prev.diagnostics(),
-                stale, prev.assemblyText(), prev.primaryAssemblyFile(), prev.tokens(), prev.astRoot(),
-                prev.irArtifacts(), prev.metrics(), prev.accelerationReport(), prev.optimizationReport(),
-                prev.summaryMessage()
-            );
+        if (prev != null && !prev.stale()) {
+            this.latestCompilation = prev.markStale();
         }
     }
 

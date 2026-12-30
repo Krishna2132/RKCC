@@ -6,10 +6,14 @@ import rkcc.studio.language.LanguageDetector;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -23,6 +27,7 @@ public final class DocumentModel {
 
     private final UUID id;
     private final List<Consumer<TextSyncEvent>> textSyncListeners = new CopyOnWriteArrayList<>();
+    private final AtomicLong revision = new AtomicLong(1L);
     private Path filePath;
     private String untitledName;
     private String savedText;
@@ -54,6 +59,24 @@ public final class DocumentModel {
         return id;
     }
 
+    public long revision() {
+        return revision.get();
+    }
+
+    public String contentSha256() {
+        return sha256Hex(currentText);
+    }
+
+    public static String sha256Hex(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest((text != null ? text : "").getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 digest unavailable", ex);
+        }
+    }
+
     public Path filePath() {
         return filePath;
     }
@@ -79,6 +102,7 @@ public final class DocumentModel {
             return;
         }
         this.currentText = normalized;
+        revision.incrementAndGet();
         TextSyncEvent event = new TextSyncEvent(source, normalized);
         for (Consumer<TextSyncEvent> listener : textSyncListeners) {
             listener.accept(event);
@@ -101,20 +125,34 @@ public final class DocumentModel {
 
     public void markSaved(Path savedPath, String savedLfContent) {
         if (savedPath != null) {
-            this.filePath = savedPath.toAbsolutePath().normalize();
+            Path nextPath = savedPath.toAbsolutePath().normalize();
+            if (!Objects.equals(this.filePath, nextPath)) {
+                this.filePath = nextPath;
+                revision.incrementAndGet();
+            }
         }
         String normalized = LineEnding.normalizeToLf(savedLfContent != null ? savedLfContent : currentText);
+        if (!Objects.equals(this.currentText, normalized)) {
+            revision.incrementAndGet();
+        }
         this.savedText = normalized;
         this.currentText = normalized;
     }
 
     public void rebaseFilePath(Path newFilePath) {
-        this.filePath = Objects.requireNonNull(newFilePath, "newFilePath must not be null")
+        Path nextPath = Objects.requireNonNull(newFilePath, "newFilePath must not be null")
             .toAbsolutePath().normalize();
+        if (!Objects.equals(this.filePath, nextPath)) {
+            this.filePath = nextPath;
+            revision.incrementAndGet();
+        }
     }
 
     public void reloadFromDisk(String lfContent, LineEnding lineEnding) {
         String normalized = LineEnding.normalizeToLf(lfContent != null ? lfContent : "");
+        if (!Objects.equals(this.currentText, normalized)) {
+            revision.incrementAndGet();
+        }
         this.savedText = normalized;
         this.currentText = normalized;
         if (lineEnding != null) {

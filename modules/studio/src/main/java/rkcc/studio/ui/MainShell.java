@@ -330,6 +330,11 @@ public final class MainShell extends StackPane {
         updateExtensionsSidebarSummary();
         services.compilerService().addCompilationListener(res ->
             Platform.runLater(() -> {
+                if (res == null || res.stale() || !services.compilerService().matchesActiveContext(res)) {
+                    compilerToolbar.refreshStates();
+                    syncShellState();
+                    return;
+                }
                 dockCompilerTabs.onCompilationCompleted(res);
                 compilerExplorerPane.updateFromCompilation(res, services.compilerService().activeCapabilities());
                 if (res.assemblyText() != null || !res.tokens().isEmpty() || res.astRoot() != null) {
@@ -1502,6 +1507,13 @@ public final class MainShell extends StackPane {
             compilerToolbar.refreshStates();
         }
         if (services.compilerService() != null) {
+            if (activeSurface.isPresent()) {
+                DocumentModel activeDoc = activeSurface.get().document();
+                services.compilerService().updateActiveDocumentContext(
+                    activeDoc.id(), activeDoc.revision(), activeDoc.filePath());
+            } else if (activeEditorDoc().isEmpty()) {
+                services.compilerService().updateActiveDocumentContext(null, 0L, null);
+            }
             CompilerCapabilities caps = services.compilerService().activeCapabilities();
             String backendName = caps != null
                 ? caps.compilerName()
@@ -2004,7 +2016,7 @@ public final class MainShell extends StackPane {
             });
     }
 
-    private Optional<Path> prepareActiveSourceForBuild() {
+    private Optional<DocumentModel> prepareActiveDocumentForBuild() {
         Optional<DocumentModel> docOpt = activeEditorDoc();
         if (docOpt.isEmpty()) {
             notifications.notify(NotificationService.Level.WARNING, "Open a Java or RKCC source file before compiling.");
@@ -2020,20 +2032,27 @@ public final class MainShell extends StackPane {
                 return Optional.empty();
             }
         }
-        return Optional.ofNullable(doc.filePath());
+        return Optional.of(doc);
+    }
+
+    private Optional<Path> prepareActiveSourceForBuild() {
+        return prepareActiveDocumentForBuild().map(DocumentModel::filePath);
     }
 
     private void compileActiveAction() {
-        prepareActiveSourceForBuild().ifPresent(source -> {
+        prepareActiveDocumentForBuild().ifPresent(doc -> {
+            Path source = doc.filePath();
+            services.compilerService().updateActiveDocumentContext(doc.id(), doc.revision(), source);
             notifications.notify(NotificationService.Level.INFO, "Compiling " + source.getFileName() + "...");
-            services.compilerService().compileAsync(source, null, null);
+            services.compilerService().compileAsync(source, doc.id(), doc.revision(), doc.currentText(), null, null);
         });
     }
 
     private void runLastBuildAction() {
         Optional<CompilationResult> latest = services.compilerService().latestCompilation();
-        if (latest.isEmpty() || !latest.get().success() || latest.get().findRunnableArtifact().isEmpty()) {
-            notifications.notify(NotificationService.Level.WARNING, "No runnable build artifact found. Compiling active file first...");
+        if (latest.isEmpty() || !latest.get().success() || latest.get().findRunnableArtifact().isEmpty()
+            || !services.compilerService().matchesActiveContext(latest.get())) {
+            notifications.notify(NotificationService.Level.WARNING, "No current runnable build artifact found. Compiling active file first...");
             compileAndRunAction();
             return;
         }
@@ -2041,9 +2060,11 @@ public final class MainShell extends StackPane {
     }
 
     private void compileAndRunAction() {
-        prepareActiveSourceForBuild().ifPresent(source -> {
+        prepareActiveDocumentForBuild().ifPresent(doc -> {
+            Path source = doc.filePath();
+            services.compilerService().updateActiveDocumentContext(doc.id(), doc.revision(), source);
             notifications.notify(NotificationService.Level.INFO, "Compiling & running " + source.getFileName() + "...");
-            services.compilerService().compileAndRunAsync(source, List.of(), "");
+            services.compilerService().compileAndRunAsync(source, doc.id(), doc.revision(), doc.currentText(), List.of(), "");
         });
     }
 
@@ -2064,9 +2085,11 @@ public final class MainShell extends StackPane {
     }
 
     private void rebuildCompilerAction() {
-        prepareActiveSourceForBuild().ifPresent(source -> {
+        prepareActiveDocumentForBuild().ifPresent(doc -> {
+            Path source = doc.filePath();
+            services.compilerService().updateActiveDocumentContext(doc.id(), doc.revision(), source);
             notifications.notify(NotificationService.Level.INFO, "Rebuilding " + source.getFileName() + "...");
-            services.compilerService().rebuildAsync(source);
+            services.compilerService().rebuildAsync(source, doc.id(), doc.revision(), doc.currentText());
         });
     }
 
@@ -2080,9 +2103,11 @@ public final class MainShell extends StackPane {
             openSidebarSection(ActivityRail.Section.COMPILER_TOOLS);
             return;
         }
-        prepareActiveSourceForBuild().ifPresent(source -> {
+        prepareActiveDocumentForBuild().ifPresent(doc -> {
+            Path source = doc.filePath();
+            services.compilerService().updateActiveDocumentContext(doc.id(), doc.revision(), source);
             AccelerationConfiguration accel = new AccelerationConfiguration(true, true, true, false, 0, null, true);
-            services.compilerService().compileAsync(source, accel, null);
+            services.compilerService().compileAsync(source, doc.id(), doc.revision(), doc.currentText(), accel, null);
         });
     }
 
