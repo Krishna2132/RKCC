@@ -21,6 +21,7 @@ import rkcc.compiler.codegen.NativeToolchainDetector;
 import rkcc.compiler.codegen.ToolchainAvailability;
 import rkcc.compiler.codegen.X86AssemblyGenerator;
 import rkcc.compiler.ir.OptimizationLevel;
+import rkcc.compiler.metrics.CompilationMetrics;
 
 class IrAndMetricsPipelineTest {
     private final CompilerPipeline pipeline = new CompilerPipeline();
@@ -113,23 +114,46 @@ class IrAndMetricsPipelineTest {
                 long l = (x * 4) + 100000L;
                 double d = (1.5 + 2.5) * 3.0;
                 """;
-        CompilationResult legacyO0 = pipeline.compile(CompilationRequest.of("leg.java", source, OptimizationLevel.NONE));
-        CompilationResult tacO0 = pipeline.compile(new CompilationRequest(
-                "tac0.java", source, true, X86AssemblyGenerator.TARGET_NAME, OptimizationLevel.NONE, true));
-        CompilationResult tacO1 = pipeline.compile(
-                CompilationRequest.of("tac1.java", source, OptimizationLevel.STANDARD));
+        CompilationRequest legacyO0Req = CompilationRequest.of("leg.java", source, OptimizationLevel.NONE);
+        CompilationRequest legacyO1Req = CompilationRequest.of("leg1.java", source, OptimizationLevel.STANDARD);
+        CompilationRequest tacO0Req = new CompilationRequest(
+                "tac0.java", source, true, X86AssemblyGenerator.TARGET_NAME, OptimizationLevel.NONE, true);
+        CompilationRequest tacO1Req = new CompilationRequest(
+                "tac1.java", source, true, X86AssemblyGenerator.TARGET_NAME, OptimizationLevel.STANDARD, true);
+
+        assertFalse(legacyO0Req.useTacBackend());
+        assertFalse(legacyO1Req.useTacBackend());
+        assertTrue(tacO0Req.useTacBackend(), "RKCC-BUG-001: TAC_O0 must select TAC backend");
+        assertTrue(tacO1Req.useTacBackend(), "RKCC-BUG-001: TAC_O1 must select TAC backend");
+
+        CompilationResult legacyO0 = pipeline.compile(legacyO0Req);
+        CompilationResult legacyO1 = pipeline.compile(legacyO1Req);
+        CompilationResult tacO0 = pipeline.compile(tacO0Req);
+        CompilationResult tacO1 = pipeline.compile(tacO1Req);
 
         assertTrue(legacyO0.success());
+        assertTrue(legacyO1.success());
         assertTrue(tacO0.success());
         assertTrue(tacO1.success());
 
+        // TAC backend runs must NOT invoke Default-backend SemanticAstOptimizer, whereas DEFAULT_O1 must
+        assertEquals(CompilationMetrics.NOT_MEASURED, tacO0.accelerationMetrics().orElseThrow().semanticOptNanos());
+        assertEquals(CompilationMetrics.NOT_MEASURED, tacO1.accelerationMetrics().orElseThrow().semanticOptNanos(),
+                "TAC_O1 must bypass SemanticAstOptimizer and lower optimizedTacProgram");
+        assertTrue(tacO1.optimizedTacProgram().isPresent());
+        assertTrue(tacO1.accelerationMetrics().orElseThrow().tacOptNanos() >= 0);
+        assertTrue(legacyO1.accelerationMetrics().orElseThrow().semanticOptNanos() >= 0,
+                "DEFAULT_O1 must record SemanticAstOptimizer duration");
+
         NativeExecutionService exec = new NativeExecutionService();
-        AssemblyExecutionResult rLeg = exec.execute(new AssemblyExecutionRequest("leg", legacyO0.assembly().orElseThrow()));
+        AssemblyExecutionResult rLeg0 = exec.execute(new AssemblyExecutionRequest("leg0", legacyO0.assembly().orElseThrow()));
+        AssemblyExecutionResult rLeg1 = exec.execute(new AssemblyExecutionRequest("leg1", legacyO1.assembly().orElseThrow()));
         AssemblyExecutionResult rTac0 = exec.execute(new AssemblyExecutionRequest("tac0", tacO0.assembly().orElseThrow()));
         AssemblyExecutionResult rTac1 = exec.execute(new AssemblyExecutionRequest("tac1", tacO1.assembly().orElseThrow()));
 
-        assertEquals(0, rLeg.exitCode(), rLeg.stderr());
-        assertEquals(rLeg.stdout(), rTac0.stdout());
-        assertEquals(rLeg.stdout(), rTac1.stdout());
+        assertEquals(0, rLeg0.exitCode(), rLeg0.stderr());
+        assertEquals(rLeg0.stdout(), rLeg1.stdout());
+        assertEquals(rLeg0.stdout(), rTac0.stdout());
+        assertEquals(rLeg0.stdout(), rTac1.stdout());
     }
 }
