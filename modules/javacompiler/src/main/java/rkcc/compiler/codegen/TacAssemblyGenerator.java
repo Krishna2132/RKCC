@@ -151,7 +151,7 @@ public final class TacAssemblyGenerator {
 
         TacOperand dst = insn.destination().orElseThrow();
         ensureSlotDeclared(dst, memory, declaredSlots);
-        NumericType resultType = insn.resultType().orElseThrow();
+        NumericType resultType = (NumericType) insn.resultType().orElseThrow();
 
         if (op == TacOpcode.ASSIGN) {
             TacOperand src = insn.operands().get(0);
@@ -168,7 +168,7 @@ public final class TacAssemblyGenerator {
 
         if (op == TacOpcode.CAST) {
             TacOperand src = insn.operands().get(0);
-            NumericType srcType = src.type().orElseThrow();
+            NumericType srcType = (NumericType) src.type().orElseThrow();
             emitCast(src, srcType, dst, resultType, memory, body, floating);
             return;
         }

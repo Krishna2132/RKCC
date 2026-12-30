@@ -55,7 +55,8 @@ public final class SemanticAstOptimizer {
     public OptimizedProgram optimize(SemanticNode root, TypedAst baseTypedAst) {
         Objects.requireNonNull(root, "root must not be null");
         TypedAst safeBase = baseTypedAst == null ? new TypedAst(Map.of()) : baseTypedAst;
-        if (!rkcc.compiler.ir.AstToTacGenerator.supports(root)) {
+        // Optimization passes assume straight-line numeric execution; bypass control-flow/boolean ASTs safely.
+        if (!supportsStraightLineNumeric(root)) {
             return new OptimizedProgram(root, safeBase);
         }
         Context ctx = new Context(safeBase);
@@ -931,6 +932,56 @@ public final class SemanticAstOptimizer {
             }
         }
         return true;
+    }
+
+    private static boolean supportsStraightLineNumeric(SemanticNode node) {
+        if (node == null) {
+            return false;
+        }
+        return switch (node.kind()) {
+            case PROGRAM, BLOCK, EXPRESSION_STATEMENT -> {
+                for (SemanticNode child : node.children()) {
+                    if (!supportsStraightLineNumeric(child)) {
+                        yield false;
+                    }
+                }
+                yield true;
+            }
+            case VARIABLE_DECLARATION -> {
+                if (NumericTypePromotion.resolve(node.typeName()).isEmpty()) {
+                    yield false;
+                }
+                for (SemanticNode child : node.children()) {
+                    if (!supportsStraightLineNumeric(child)) {
+                        yield false;
+                    }
+                }
+                yield true;
+            }
+            case ASSIGNMENT -> node.children().size() == 1 && supportsStraightLineNumeric(node.child(0));
+            case INTEGER_LITERAL, CHARACTER_LITERAL, FLOATING_LITERAL, IDENTIFIER -> true;
+            case UNARY_EXPRESSION -> {
+                String op = node.operator();
+                yield ("+".equals(op) || "-".equals(op) || "~".equals(op))
+                        && node.children().size() == 1
+                        && supportsStraightLineNumeric(node.child(0));
+            }
+            case BINARY_EXPRESSION -> {
+                String op = node.operator();
+                boolean opSupported = "+".equals(op) || "-".equals(op) || "*".equals(op)
+                        || "/".equals(op) || "%".equals(op) || "&".equals(op)
+                        || "|".equals(op) || "^".equals(op) || "<<".equals(op)
+                        || ">>".equals(op) || ">>>".equals(op);
+                yield opSupported
+                        && node.children().size() == 2
+                        && supportsStraightLineNumeric(node.child(0))
+                        && supportsStraightLineNumeric(node.child(1));
+            }
+            case CAST_EXPRESSION -> NumericTypePromotion.resolve(node.typeName()).isPresent()
+                    && node.children().size() == 1
+                    && supportsStraightLineNumeric(node.child(0));
+            default -> false;
+        };
     }
 
     private static int shiftDist(BigInteger dist, IntegerType type) {

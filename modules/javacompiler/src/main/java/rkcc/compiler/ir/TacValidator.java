@@ -13,8 +13,10 @@ import rkcc.compiler.diagnostics.DiagnosticCode;
 import rkcc.compiler.diagnostics.DiagnosticCollector;
 import rkcc.compiler.diagnostics.DiagnosticSeverity;
 import rkcc.compiler.diagnostics.SourceLocation;
+import rkcc.compiler.types.BooleanType;
 import rkcc.compiler.types.IntegerType;
 import rkcc.compiler.types.NumericType;
+import rkcc.compiler.types.TypeDescriptor;
 
 /**
  * Validates structural, scoping, temporary, label, branch-target, and type invariants of a
@@ -37,7 +39,7 @@ public final class TacValidator {
         List<Diagnostic> errors = new ArrayList<>();
         Set<String> declaredVars = new HashSet<>(program.declaredVariables());
         Set<String> definedTemps = new HashSet<>();
-        Map<String, NumericType> tempTypes = new HashMap<>();
+        Map<String, TypeDescriptor> tempTypes = new HashMap<>();
         Set<String> definedLabels = new HashSet<>();
 
         // Pass 1: label definitions and duplicate label checks
@@ -78,7 +80,13 @@ public final class TacValidator {
                             op + " expects 2 operands at index " + insn.index(), loc);
                     continue;
                 }
-                validateOperandDefined(insn.operands().get(0), insn, declaredVars, definedTemps, tempTypes, errors, sink);
+                TacOperand condOp = insn.operands().get(0);
+                validateOperandDefined(condOp, insn, declaredVars, definedTemps, tempTypes, errors, sink);
+                TypeDescriptor condType = condOp.type().orElse(null);
+                if (condType != null && condType != BooleanType.BOOLEAN && !(condType instanceof IntegerType)) {
+                    record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                            op + " requires boolean or integral condition, found " + condType.typeName(), loc);
+                }
                 validateBranchTarget(insn, 1, definedLabels, errors, sink);
                 continue;
             }
@@ -91,13 +99,13 @@ public final class TacValidator {
             }
 
             TacOperand dst = insn.destination().get();
-            NumericType resultType = insn.resultType().get();
+            TypeDescriptor resultType = insn.resultType().get();
             if (!(dst instanceof TacOperand.TempOperand || dst instanceof TacOperand.VariableOperand)) {
                 record(errors, sink, DiagnosticCode.IR_VALIDATION_ERROR,
                         "Invalid destination operand '" + dst.format() + "' at index " + insn.index(), loc);
                 continue;
             }
-            NumericType dstType = dst.type().orElse(null);
+            TypeDescriptor dstType = dst.type().orElse(null);
             if (!resultType.equals(dstType)) {
                 record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
                         "Destination type " + dstType + " does not match resultType " + resultType
@@ -134,7 +142,7 @@ public final class TacValidator {
             TacInstruction insn,
             Set<String> declaredVars,
             Set<String> definedTemps,
-            Map<String, NumericType> tempTypes,
+            Map<String, TypeDescriptor> tempTypes,
             List<Diagnostic> errors,
             DiagnosticCollector sink) {
         SourceLocation loc = loc(insn);
@@ -148,11 +156,11 @@ public final class TacValidator {
                 record(errors, sink, DiagnosticCode.IR_UNDEFINED_TEMP,
                         "Temporary '" + temp.name() + "' used before definition at index " + insn.index(), loc);
             } else {
-                NumericType defType = tempTypes.get(temp.name());
-                if (defType != null && !defType.equals(temp.numericType())) {
+                TypeDescriptor defType = tempTypes.get(temp.name());
+                if (defType != null && !defType.equals(temp.valueType())) {
                     record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
                             "Temporary '" + temp.name() + "' type mismatch: expected "
-                                    + defType + " but got " + temp.numericType(), loc);
+                                    + defType + " but got " + temp.valueType(), loc);
                 }
             }
         } else if (operand instanceof TacOperand.VariableOperand varOp) {
@@ -165,34 +173,83 @@ public final class TacValidator {
 
     private static void validateOpcodeTypes(
             TacInstruction insn,
-            NumericType resultType,
+            TypeDescriptor resultType,
             List<Diagnostic> errors,
             DiagnosticCollector sink) {
         TacOpcode op = insn.opcode();
         SourceLocation loc = loc(insn);
 
         if (op.isIntegralOnly()) {
-            if (!resultType.isIntegral()) {
+            if (!(resultType instanceof NumericType numRes) || !numRes.isIntegral()) {
                 record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
                         "Integral-only opcode " + op + " has non-integral resultType " + resultType, loc);
             }
             for (TacOperand operand : insn.operands()) {
-                if (operand.type().isEmpty() || !operand.type().get().isIntegral()) {
+                if (operand.type().isEmpty()
+                        || !(operand.type().get() instanceof NumericType numOp)
+                        || !numOp.isIntegral()) {
                     record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
                             "Integral-only opcode " + op + " received non-integral operand " + operand.format(), loc);
                 }
             }
         }
 
+        if (op == TacOpcode.LOGICAL_NOT) {
+            TypeDescriptor srcType = insn.operands().get(0).type().orElse(null);
+            if (resultType != BooleanType.BOOLEAN || srcType != BooleanType.BOOLEAN) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        "LOGICAL_NOT requires boolean operand and resultType, got " + srcType + " -> " + resultType, loc);
+            }
+            return;
+        }
+
+        if (op.isRelational()) {
+            if (resultType != BooleanType.BOOLEAN) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        "Relational opcode " + op + " requires boolean resultType, got " + resultType, loc);
+            }
+            TypeDescriptor leftType = insn.operands().get(0).type().orElse(null);
+            TypeDescriptor rightType = insn.operands().get(1).type().orElse(null);
+            if (leftType == null || !leftType.equals(rightType)) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        "Relational opcode " + op + " requires matching promoted operand types, got "
+                                + leftType + " and " + rightType, loc);
+            } else if (leftType == BooleanType.BOOLEAN && op != TacOpcode.EQ && op != TacOpcode.NE) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        "Relational opcode " + op + " cannot be applied to boolean operands", loc);
+            } else if (leftType != BooleanType.BOOLEAN && !(leftType instanceof NumericType)) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        "Relational opcode " + op + " unsupported operand type " + leftType, loc);
+            }
+            return;
+        }
+
+        if (op == TacOpcode.CAST) {
+            TypeDescriptor srcType = insn.operands().get(0).type().orElse(null);
+            if (!(resultType instanceof NumericType) || !(srcType instanceof NumericType)) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        "CAST requires numeric source and target types, got " + srcType + " -> " + resultType, loc);
+            }
+            return;
+        }
+
         if (op == TacOpcode.ASSIGN || op == TacOpcode.NEG || op == TacOpcode.UNARY_PLUS || op == TacOpcode.BIT_NOT) {
-            NumericType srcType = insn.operands().get(0).type().orElse(null);
+            TypeDescriptor srcType = insn.operands().get(0).type().orElse(null);
             if (!resultType.equals(srcType)) {
                 record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
                         op + " operand type " + srcType + " does not match resultType " + resultType, loc);
             }
+            if (op != TacOpcode.ASSIGN && !(resultType instanceof NumericType)) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        op + " requires numeric resultType, got " + resultType, loc);
+            }
         } else if (op.isBinary()) {
-            NumericType leftType = insn.operands().get(0).type().orElse(null);
-            NumericType rightType = insn.operands().get(1).type().orElse(null);
+            if (!(resultType instanceof NumericType)) {
+                record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
+                        "Binary arithmetic opcode " + op + " requires numeric resultType, got " + resultType, loc);
+            }
+            TypeDescriptor leftType = insn.operands().get(0).type().orElse(null);
+            TypeDescriptor rightType = insn.operands().get(1).type().orElse(null);
             if (op.isShift()) {
                 if (!(leftType instanceof IntegerType) || !(rightType instanceof IntegerType)) {
                     record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,

@@ -14,6 +14,7 @@ import rkcc.compiler.types.IntegerType;
 import rkcc.compiler.types.NumericConversion;
 import rkcc.compiler.types.NumericType;
 import rkcc.compiler.types.TypeConverter;
+import rkcc.compiler.types.TypeDescriptor;
 
 /**
  * Post-TAC optimizer ({@code -O1}) applying composable, semantics-preserving passes over a
@@ -101,7 +102,7 @@ public final class TacOptimizer {
             }
 
             TacOperand dst = insn.destination().get();
-            NumericType resultType = insn.resultType().orElseThrow();
+            NumericType resultType = (NumericType) insn.resultType().orElseThrow();
             String dstKey = dst.storageKey().orElse(null);
 
             if (op == TacOpcode.ASSIGN) {
@@ -531,7 +532,7 @@ public final class TacOptimizer {
             }
 
             TacOperand dst = insn.destination().get();
-            NumericType resultType = insn.resultType().orElseThrow();
+            NumericType resultType = (NumericType) insn.resultType().orElseThrow();
             String dstKey = dst.storageKey().orElse(null);
 
             if ((op.isBinary() || op.isUnary()) && !insn.metadata().mayTrap()) {
@@ -572,7 +573,7 @@ public final class TacOptimizer {
         return out;
     }
 
-    private static ExprKey buildExprKey(TacOpcode op, List<TacOperand> operands, NumericType resultType) {
+    private static ExprKey buildExprKey(TacOpcode op, List<TacOperand> operands, TypeDescriptor resultType) {
         if (op.isCommutative() && operands.size() == 2) {
             TacOperand a = operands.get(0);
             TacOperand b = operands.get(1);
@@ -760,7 +761,7 @@ public final class TacOptimizer {
                 && c.floatValue() == -1.0d;
     }
 
-    private record ExprKey(TacOpcode op, TacOperand left, TacOperand right, NumericType resultType) { }
+    private record ExprKey(TacOpcode op, TacOperand left, TacOperand right, TypeDescriptor resultType) { }
 
     private static final class Stats {
         int folded;

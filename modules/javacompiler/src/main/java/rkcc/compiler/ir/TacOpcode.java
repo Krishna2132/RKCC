@@ -19,6 +19,13 @@ public enum TacOpcode {
     NEG(false, false, false),
     UNARY_PLUS(false, false, false),
     BIT_NOT(false, true, false),
+    LOGICAL_NOT(false, false, false),
+    EQ(true, false, false),
+    NE(true, false, false),
+    LT(true, false, false),
+    LE(true, false, false),
+    GT(true, false, false),
+    GE(true, false, false),
     CAST(false, false, false),
     LABEL(false, false, true),
     JUMP(false, false, true),
@@ -41,7 +48,11 @@ public enum TacOpcode {
     }
 
     public boolean isUnary() {
-        return this == NEG || this == UNARY_PLUS || this == BIT_NOT || this == CAST;
+        return this == NEG || this == UNARY_PLUS || this == BIT_NOT || this == LOGICAL_NOT || this == CAST;
+    }
+
+    public boolean isRelational() {
+        return this == EQ || this == NE || this == LT || this == LE || this == GT || this == GE;
     }
 
     public boolean isIntegralOnly() {
@@ -57,6 +68,7 @@ public enum TacOpcode {
     }
 
     public boolean isCommutative() {
-        return this == ADD || this == MUL || this == BIT_AND || this == BIT_OR || this == BIT_XOR;
+        return this == ADD || this == MUL || this == BIT_AND || this == BIT_OR || this == BIT_XOR
+                || this == EQ || this == NE;
     }
 }

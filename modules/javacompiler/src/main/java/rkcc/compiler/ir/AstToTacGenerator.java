@@ -221,7 +221,7 @@ public final class AstToTacGenerator {
         }
 
         TacOperand operand = lowerExpression(node.child(0), session);
-        NumericType opType = operand.type().orElseThrow();
+        NumericType opType = (NumericType) operand.type().orElseThrow();
         NumericType resultType = NumericTypePromotion.unary(opType);
         TacOperand promoted = convertIfNeeded(operand, resultType, locationOf(node.child(0)), session);
 
@@ -248,8 +248,8 @@ public final class AstToTacGenerator {
         TacOperand rawLeft = lowerExpression(node.child(0), session);
         TacOperand rawRight = lowerExpression(node.child(1), session);
 
-        NumericType leftType = rawLeft.type().orElseThrow();
-        NumericType rightType = rawRight.type().orElseThrow();
+        NumericType leftType = (NumericType) rawLeft.type().orElseThrow();
+        NumericType rightType = (NumericType) rawRight.type().orElseThrow();
         SourceLocation loc = locationOf(node);
 
         if ("<<".equals(op) || ">>".equals(op) || ">>>".equals(op)) {
@@ -327,7 +327,7 @@ public final class AstToTacGenerator {
 
     private TacOperand convertIfNeeded(
             TacOperand operand, NumericType targetType, SourceLocation loc, Session session) {
-        NumericType current = operand.type().orElseThrow();
+        NumericType current = (NumericType) operand.type().orElseThrow();
         if (current.equals(targetType)) {
             return operand;
         }
