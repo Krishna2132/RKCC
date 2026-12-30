@@ -3,16 +3,22 @@ package rkcc.studio.compiler.provider;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import rkcc.compiler.metrics.CacheStatus;
 import rkcc.studio.compiler.acceleration.AccelerationConfiguration;
 import rkcc.studio.compiler.artifacts.ArtifactType;
+import rkcc.studio.compiler.benchmark.PerformanceHistoryService;
 import rkcc.studio.compiler.capabilities.CompilationStage;
 import rkcc.studio.compiler.capabilities.CompilerCapabilities;
+import rkcc.studio.compiler.capabilities.OptimizationLevel;
 import rkcc.studio.compiler.capabilities.TargetPlatform;
 import rkcc.studio.compiler.configuration.CompilerConfiguration;
+import rkcc.studio.compiler.configuration.PortableCompilerConfigRepository;
+import rkcc.studio.compiler.configuration.SafeBuildCleanupService;
 import rkcc.studio.compiler.diagnostics.DiagnosticSeverity;
 import rkcc.studio.compiler.execution.CompilationRequest;
 import rkcc.studio.compiler.execution.CompilationResult;
 import rkcc.studio.compiler.execution.CompilerProcessManager;
+import rkcc.studio.compiler.execution.CompilerService;
 import rkcc.studio.compiler.execution.ExecutionRequest;
 import rkcc.studio.compiler.execution.ExecutionResult;
 import rkcc.studio.compiler.optimization.OptimizationConfiguration;
@@ -20,7 +26,10 @@ import rkcc.studio.compiler.toolchain.ToolStatus;
 import rkcc.studio.compiler.toolchain.ToolchainDetector;
 import rkcc.studio.compiler.toolchain.ToolchainReport;
 
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -378,6 +387,133 @@ final class RkccLinuxNativeBuildTest {
         assertFalse(exec.success(), "Non-zero exit code 7 should report success=false cleanly");
         assertEquals(7, exec.exitCode());
         assertEquals("RKCC_ELF64_OK", exec.standardOutput().trim());
+    }
+
+    @Test
+    void verifiesFourWayInProcessNativeParityAndCacheInvalidationOnLinux(@TempDir Path tempDir) throws Exception {
+        Assumptions.assumeFalse(IS_WINDOWS, "Real ELF64 native verification runs on Linux hosts");
+
+        CompilerConfiguration defaults = CompilerConfiguration.defaults();
+        ToolchainReport hostTools = new ToolchainDetector().detectAll(tempDir, defaults);
+        Assumptions.assumeTrue(hostTools.isAvailable("nasm"), "nasm must be installed on Linux");
+        Assumptions.assumeTrue(hostTools.isAvailable("ld") || hostTools.isAvailable("gcc"),
+            "ld or gcc must be installed on Linux");
+
+        Path workspace = tempDir.resolve("ws");
+        Files.createDirectories(workspace);
+        Path source = workspace.resolve("ParityProg.java");
+        String v1Source = """
+            int a = 12;
+            int b = a * 3 + 4;
+            int dead = 999;
+            int c = b - 5;
+            """;
+        Files.writeString(source, v1Source);
+
+        String expectedJvmV1 = runJavacReference(tempDir.resolve("jvm1"), "a", "b", "dead", "c", v1Source);
+
+        CompilerService service = new CompilerService(
+            CompilerProviderRegistry.createDefault(),
+            new ToolchainDetector(),
+            new PortableCompilerConfigRepository(),
+            new SafeBuildCleanupService(),
+            new CompilerProcessManager(),
+            new PerformanceHistoryService(tempDir.resolve("hist.json")),
+            tempDir.resolve("local.json")
+        );
+        try {
+            service.onWorkspaceChanged(workspace);
+            assertTrue(service.isInProcessRkccActive());
+
+            List<OptimizationConfiguration> configs = List.of(
+                OptimizationConfiguration.disabled(),
+                OptimizationConfiguration.disabled().withLevel(OptimizationLevel.STANDARD),
+                OptimizationConfiguration.disabled().withUseTacBackend(true),
+                OptimizationConfiguration.disabled().withUseTacBackend(true).withLevel(OptimizationLevel.STANDARD)
+            );
+
+            for (OptimizationConfiguration opt : configs) {
+                CompilationResult miss = service.compileBlocking(source, AccelerationConfiguration.defaultInProcess(), opt);
+                assertTrue(miss.success(), miss.summaryMessage());
+                assertEquals(CacheStatus.MISS, miss.metrics().stageSnapshot().cacheStatus());
+                assertTrue(miss.findRunnableArtifact().isPresent());
+
+                ExecutionResult runMiss = service.runLastSuccessfulBuildAsync(List.of(), "").get(15, TimeUnit.SECONDS);
+                assertTrue(runMiss.success(), runMiss.standardError());
+                assertEquals(0, runMiss.exitCode());
+                assertEquals(expectedJvmV1, normalizeOutput(runMiss.standardOutput()));
+
+                CompilationResult hit = service.compileBlocking(source, AccelerationConfiguration.defaultInProcess(), opt);
+                assertTrue(hit.success());
+                assertEquals(CacheStatus.HIT, hit.metrics().stageSnapshot().cacheStatus());
+                ExecutionResult runHit = service.runLastSuccessfulBuildAsync(List.of(), "").get(15, TimeUnit.SECONDS);
+                assertTrue(runHit.success());
+                assertEquals(expectedJvmV1, normalizeOutput(runHit.standardOutput()));
+            }
+
+            // Modify source -> must invalidate cache and update native output
+            String v2Source = """
+                int a = 20;
+                int b = a * 2 + 1;
+                int dead = 77;
+                int c = b - 6;
+                """;
+            Files.writeString(source, v2Source);
+            String expectedJvmV2 = runJavacReference(tempDir.resolve("jvm2"), "a", "b", "dead", "c", v2Source);
+            CompilationResult recompiled = service.compileBlocking(source, AccelerationConfiguration.defaultInProcess(), OptimizationConfiguration.disabled());
+            assertTrue(recompiled.success());
+            assertEquals(CacheStatus.MISS, recompiled.metrics().stageSnapshot().cacheStatus());
+            ExecutionResult runV2 = service.runLastSuccessfulBuildAsync(List.of(), "").get(15, TimeUnit.SECONDS);
+            assertTrue(runV2.success());
+            assertEquals(expectedJvmV2, normalizeOutput(runV2.standardOutput()));
+            Path exePath = recompiled.findRunnableArtifact().orElseThrow().path();
+            assertTrue(Files.isRegularFile(exePath));
+
+            // Introduce invalid code -> failure removes stale binary & blocks execution
+            Files.writeString(source, "int bad = ;");
+            CompilationResult failed = service.compileBlocking(source, AccelerationConfiguration.defaultInProcess(), OptimizationConfiguration.disabled());
+            assertFalse(failed.success());
+            assertTrue(failed.findRunnableArtifact().isEmpty());
+            assertFalse(Files.exists(exePath), "Stale native binary must be removed after failed recompile");
+            ExecutionResult blocked = service.runLastSuccessfulBuildAsync(List.of(), "").get(15, TimeUnit.SECONDS);
+            assertFalse(blocked.success());
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    private static String runJavacReference(Path dir, String v1, String v2, String v3, String v4, String snippet) throws Exception {
+        Files.createDirectories(dir);
+        Path javaFile = dir.resolve("RefMain.java");
+        String wrapped = """
+            public class RefMain {
+                public static void main(String[] args) {
+            %s
+                    System.out.println("%s=" + %s);
+                    System.out.println("%s=" + %s);
+                    System.out.println("%s=" + %s);
+                    System.out.println("%s=" + %s);
+                }
+            }
+            """.formatted(snippet, v1, v1, v2, v2, v3, v3, v4, v4);
+        Files.writeString(javaFile, wrapped);
+        JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+        assertEquals(0, javac.run(null, null, null, javaFile.toString()));
+        ProcessBuilder pb = new ProcessBuilder(
+            Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            "-cp", dir.toString(), "RefMain"
+        );
+        pb.environment().remove("JDK_JAVA_OPTIONS");
+        pb.environment().remove("JAVA_TOOL_OPTIONS");
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes());
+        p.getErrorStream().readAllBytes();
+        assertEquals(0, p.waitFor());
+        return normalizeOutput(out);
+    }
+
+    private static String normalizeOutput(String raw) {
+        return raw == null ? "" : raw.replace("\r\n", "\n").trim();
     }
 
     private static ToolchainReport reportFor(String osName, ToolStatus... statuses) {

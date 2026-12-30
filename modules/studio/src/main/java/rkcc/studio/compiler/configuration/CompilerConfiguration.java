@@ -72,7 +72,7 @@ public record CompilerConfiguration(
             "",
             "",
             "",
-            AccelerationConfiguration.disabled(),
+            AccelerationConfiguration.defaultInProcess(),
             OptimizationConfiguration.disabled()
         );
     }

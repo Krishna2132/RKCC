@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import rkcc.compiler.metrics.CacheStatus;
 import rkcc.studio.compiler.capabilities.OptimizationLevel;
 import rkcc.studio.compiler.capabilities.TargetPlatform;
 import rkcc.studio.compiler.execution.CompilationResult;
@@ -40,8 +41,36 @@ public final class PerformanceHistoryService {
         boolean accelerationEnabled,
         Boolean cacheHit,
         boolean optimizationEnabled,
-        OptimizationLevel optimizationLevel
+        OptimizationLevel optimizationLevel,
+        CacheStatus cacheStatus,
+        String backendMode,
+        Double originalCompileMs
     ) {
+        public PerformanceRecord(
+            Instant timestamp,
+            String buildId,
+            String providerId,
+            String providerDisplayName,
+            String sourceName,
+            TargetPlatform targetPlatform,
+            boolean success,
+            double editorDurationMs,
+            Double compilerReportedMs,
+            long totalArtifactBytes,
+            boolean accelerationEnabled,
+            Boolean cacheHit,
+            boolean optimizationEnabled,
+            OptimizationLevel optimizationLevel
+        ) {
+            this(
+                timestamp, buildId, providerId, providerDisplayName, sourceName, targetPlatform,
+                success, editorDurationMs, compilerReportedMs, totalArtifactBytes,
+                accelerationEnabled, cacheHit, optimizationEnabled, optimizationLevel,
+                cacheHit == Boolean.TRUE ? CacheStatus.HIT : (cacheHit == Boolean.FALSE ? CacheStatus.MISS : CacheStatus.NOT_USED),
+                "Default",
+                null
+            );
+        }
     }
 
     private static final ObjectMapper MAPPER = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
@@ -82,6 +111,18 @@ public final class PerformanceHistoryService {
         boolean optEnabled = res.optimizationReport() != null && res.optimizationReport().enabled();
         OptimizationLevel optLvl = res.optimizationReport() != null
             ? res.optimizationReport().level() : OptimizationLevel.NONE;
+        var snap = res.metrics() != null ? res.metrics().stageSnapshot() : null;
+        CacheStatus cacheStatus = snap != null ? snap.cacheStatus()
+            : (cacheHit == Boolean.TRUE ? CacheStatus.HIT : (cacheHit == Boolean.FALSE ? CacheStatus.MISS : CacheStatus.NOT_USED));
+        String backendMode = res.optimizationReport() != null && res.optimizationReport().appliedPasses() != null
+            && res.optimizationReport().appliedPasses().contains("tac-backend")
+            ? "TAC " + (optEnabled ? "-O1" : "-O0")
+            : "Default " + (optEnabled ? "-O1" : "-O0");
+        Double origMs = snap != null && snap.originalTotalNanos() >= 0
+            ? Double.valueOf(snap.originalTotalNanos() / 1_000_000.0)
+            : (res.accelerationReport() != null && res.accelerationReport().cacheStatistics() != null
+                ? res.accelerationReport().cacheStatistics().uncachedDurationMs()
+                : null);
 
         compilationHistory.add(new PerformanceRecord(
             res.completedAt() != null ? res.completedAt() : Instant.now(),
@@ -97,7 +138,10 @@ public final class PerformanceHistoryService {
             accelEnabled,
             cacheHit,
             optEnabled,
-            optLvl
+            optLvl,
+            cacheStatus,
+            backendMode,
+            origMs
         ));
         if (compilationHistory.size() > MAX_PERF_RECORDS) {
             compilationHistory.remove(0);
