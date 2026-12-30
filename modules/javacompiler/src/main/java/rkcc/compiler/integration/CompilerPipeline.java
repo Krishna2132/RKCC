@@ -437,8 +437,9 @@ public final class CompilerPipeline {
             if (request.optimizationLevel().isEnabled()) {
                 long optStart = System.nanoTime();
                 optimizedTacProgram = tacOptimizer.optimize(tacProgram);
-                optNanos = System.nanoTime() - optStart;
-                clock.tacOpt = optNanos;
+                long tacOptDuration = System.nanoTime() - optStart;
+                optNanos = tacOptDuration;
+                clock.tacOpt = tacOptDuration;
 
                 TacValidator.ValidationResult optValidation =
                         tacValidator.validate(optimizedTacProgram, diagnostics);
@@ -518,8 +519,7 @@ public final class CompilerPipeline {
         }
 
         // Stage 7: x86-64 assembly generation (CodeGenerationPhase at -O0; TAC backend or AST optimizer at -O1)
-        long asmStart = System.nanoTime();
-        stageStart = asmStart;
+        stageStart = System.nanoTime();
         try {
             String assembly;
             if (request.useTacBackend()) {
@@ -528,6 +528,9 @@ public final class CompilerPipeline {
                         activeTac,
                         X86AssemblyGenerator.OutputMode.DEFAULT,
                         request.optimizationLevel());
+                long cgEnd = System.nanoTime();
+                asmGenNanos = cgEnd - stageStart;
+                clock.codegen = asmGenNanos;
             } else if (request.optimizationLevel().isEnabled()) {
                 long semOptStart = System.nanoTime();
                 SemanticAstOptimizer.OptimizedProgram optimized =
@@ -536,7 +539,10 @@ public final class CompilerPipeline {
                         optimized.typedAst(),
                         semanticResult.visibleSymbols(),
                         semanticResult.diagnostics());
-                clock.semanticOpt = System.nanoTime() - semOptStart;
+                long semOptDuration = System.nanoTime() - semOptStart;
+                clock.semanticOpt = semOptDuration;
+                optNanos = (optNanos == null ? 0L : optNanos) + semOptDuration;
+
                 stageStart = System.nanoTime();
                 rkcc.compiler.semantic.OptimizationLevel semOptLevel =
                         rkcc.compiler.semantic.OptimizationLevel.STANDARD;
@@ -545,12 +551,16 @@ public final class CompilerPipeline {
                         optimizedAnalysis,
                         X86AssemblyGenerator.OutputMode.DEFAULT,
                         semOptLevel);
+                long cgEnd = System.nanoTime();
+                asmGenNanos = cgEnd - stageStart;
+                clock.codegen = asmGenNanos;
             } else {
                 PhaseResult<String> cgResult = codeGenerationPhase.execute(
                         new SemanticPhaseOutput(semanticNode, semanticResult), context);
+                long cgEnd = System.nanoTime();
+                asmGenNanos = cgEnd - stageStart;
+                clock.codegen = asmGenNanos;
                 if (!cgResult.success() || cgResult.output().isEmpty()) {
-                    asmGenNanos = System.nanoTime() - asmStart;
-                    clock.codegen = System.nanoTime() - stageStart;
                     return failure(
                             request,
                             CompilationStage.CODE_GENERATION,
@@ -571,8 +581,6 @@ public final class CompilerPipeline {
                 }
                 assembly = cgResult.output().get();
             }
-            asmGenNanos = System.nanoTime() - asmStart;
-            clock.codegen = System.nanoTime() - stageStart;
             CompilerMetrics metrics = buildMetrics(
                     astGenNanos, semanticNanos, tacGenNanos, depGraphNanos,
                     cfgGenNanos, optNanos, asmGenNanos, tacProgram, optimizedTacProgram,
@@ -596,7 +604,7 @@ public final class CompilerPipeline {
                     Optional.of(assembly),
                     diagnostics.getDiagnostics());
         } catch (CompilerException ex) {
-            asmGenNanos = System.nanoTime() - asmStart;
+            asmGenNanos = System.nanoTime() - stageStart;
             ensureDiagnosticRecorded(diagnostics, ex.getDiagnostic());
             return failure(
                     request,
