@@ -7,17 +7,27 @@ import java.util.Optional;
 import rkcc.compiler.ast.AssignmentNode;
 import rkcc.compiler.ast.AstNode;
 import rkcc.compiler.ast.BinaryExpressionNode;
+import rkcc.compiler.ast.BooleanLiteralNode;
+import rkcc.compiler.ast.BlockStatementNode;
+import rkcc.compiler.ast.BreakStatementNode;
 import rkcc.compiler.ast.CastExpressionNode;
 import rkcc.compiler.ast.CharacterLiteralNode;
 import rkcc.compiler.ast.CompilationUnit;
+import rkcc.compiler.ast.ForStatementNode;
 import rkcc.compiler.ast.FloatingPointLiteralNode;
 import rkcc.compiler.ast.IntegerLiteralNode;
+import rkcc.compiler.ast.IfStatementNode;
+import rkcc.compiler.ast.ContinueStatementNode;
+import rkcc.compiler.ast.ExpressionStatementNode;
 import rkcc.compiler.ast.Statement;
 import rkcc.compiler.ast.UnaryExpressionNode;
+import rkcc.compiler.ast.UpdateExpressionNode;
 import rkcc.compiler.ast.VariableDeclarationNode;
 import rkcc.compiler.ast.VariableReferenceNode;
+import rkcc.compiler.ast.WhileStatementNode;
 import rkcc.compiler.diagnostics.Diagnostic;
 import rkcc.compiler.diagnostics.SourceLocation;
+import rkcc.compiler.diagnostics.SourceSpan;
 import rkcc.compiler.graph.CallGraph;
 import rkcc.compiler.graph.ControlFlowGraph;
 import rkcc.compiler.graph.DependencyGraph;
@@ -30,6 +40,7 @@ import rkcc.compiler.semantic.SemanticAnalysisResult;
 import rkcc.compiler.semantic.Symbol;
 import rkcc.compiler.semantic.TypedAst;
 import rkcc.compiler.types.FloatingPointType;
+import rkcc.compiler.types.NumericType;
 import rkcc.compiler.types.TypeDescriptor;
 
 /**
@@ -131,10 +142,14 @@ public final class CompilerStageJsonExporter {
         Optional<Double> floatingConstant = (typedAst != null)
                 ? typedAst.floatingConstantOf(node)
                 : Optional.empty();
+        Optional<Boolean> booleanConstant = (typedAst != null)
+                ? typedAst.booleanConstantOf(node)
+                : Optional.empty();
 
         String constantJson = constant
                 .map(c -> quote(c.toString()))
                 .or(() -> floatingConstant.map(v -> quote(formatFloatingConstant(v, resolvedType.orElse(null)))))
+                .or(() -> booleanConstant.map(v -> quote(v.toString())))
                 .orElse("null");
 
         appendField(
@@ -178,6 +193,71 @@ public final class CompilerStageJsonExporter {
             indent(out, depth + 1).append("\"value\": ");
             appendAstNode(out, assign.value(), typedAst, depth + 1);
             out.append('\n');
+        } else if (node instanceof BreakStatementNode) {
+            appendField(out, depth + 1, "kind", "\"break\"", true);
+        } else if (node instanceof ContinueStatementNode) {
+            appendField(out, depth + 1, "kind", "\"continue\"", true);
+        } else if (node instanceof ExpressionStatementNode expressionStatement) {
+            indent(out, depth + 1).append("\"expression\": ");
+            appendAstNode(out, expressionStatement.expression(), typedAst, depth + 1);
+            out.append('\n');
+        } else if (node instanceof BlockStatementNode block) {
+            indent(out, depth + 1).append("\"statements\": [\n");
+            for (int i = 0; i < block.statements().size(); i++) {
+                indent(out, depth + 2);
+                appendAstNode(out, block.statements().get(i), typedAst, depth + 2);
+                if (i + 1 < block.statements().size()) {
+                    out.append(',');
+                }
+                out.append('\n');
+            }
+            indent(out, depth + 1).append("]\n");
+        } else if (node instanceof IfStatementNode conditional) {
+            indent(out, depth + 1).append("\"condition\": ");
+            appendAstNode(out, conditional.condition(), typedAst, depth + 1);
+            out.append(",\n");
+            indent(out, depth + 1).append("\"thenBranch\": ");
+            appendAstNode(out, conditional.thenBranch(), typedAst, depth + 1);
+            out.append(",\n");
+            indent(out, depth + 1).append("\"elseBranch\": ");
+            if (conditional.elseBranch().isPresent()) {
+                appendAstNode(out, conditional.elseBranch().get(), typedAst, depth + 1);
+            } else {
+                out.append("null");
+            }
+            out.append('\n');
+        } else if (node instanceof WhileStatementNode loop) {
+            indent(out, depth + 1).append("\"condition\": ");
+            appendAstNode(out, loop.condition(), typedAst, depth + 1);
+            out.append(",\n");
+            indent(out, depth + 1).append("\"body\": ");
+            appendAstNode(out, loop.body(), typedAst, depth + 1);
+            out.append('\n');
+        } else if (node instanceof ForStatementNode loop) {
+            indent(out, depth + 1).append("\"initializer\": ");
+            if (loop.initializer().isPresent()) {
+                appendAstNode(out, loop.initializer().get(), typedAst, depth + 1);
+            } else {
+                out.append("null");
+            }
+            out.append(",\n");
+            indent(out, depth + 1).append("\"condition\": ");
+            if (loop.condition().isPresent()) {
+                appendAstNode(out, loop.condition().get(), typedAst, depth + 1);
+            } else {
+                out.append("null");
+            }
+            out.append(",\n");
+            indent(out, depth + 1).append("\"update\": ");
+            if (loop.update().isPresent()) {
+                appendAstNode(out, loop.update().get(), typedAst, depth + 1);
+            } else {
+                out.append("null");
+            }
+            out.append(",\n");
+            indent(out, depth + 1).append("\"body\": ");
+            appendAstNode(out, loop.body(), typedAst, depth + 1);
+            out.append('\n');
         } else if (node instanceof BinaryExpressionNode bin) {
             appendStringField(out, depth + 1, "operator", bin.operator().lexeme(), false);
             indent(out, depth + 1).append("\"left\": ");
@@ -191,6 +271,10 @@ public final class CompilerStageJsonExporter {
             indent(out, depth + 1).append("\"operand\": ");
             appendAstNode(out, un.operand(), typedAst, depth + 1);
             out.append('\n');
+        } else if (node instanceof UpdateExpressionNode update) {
+            appendStringField(out, depth + 1, "operator", update.operator().lexeme(), false);
+            appendStringField(out, depth + 1, "variable", update.variableName(), false);
+            appendField(out, depth + 1, "prefix", Boolean.toString(update.prefix()), true);
         } else if (node instanceof CastExpressionNode cast) {
             appendStringField(out, depth + 1, "targetType", cast.targetType(), false);
             indent(out, depth + 1).append("\"operand\": ");
@@ -202,6 +286,8 @@ public final class CompilerStageJsonExporter {
             appendStringField(out, depth + 1, "lexeme", fpLit.lexeme(), true);
         } else if (node instanceof CharacterLiteralNode charLit) {
             appendStringField(out, depth + 1, "lexeme", charLit.lexeme(), true);
+        } else if (node instanceof BooleanLiteralNode boolLit) {
+            appendStringField(out, depth + 1, "lexeme", boolLit.lexeme(), true);
         } else if (node instanceof VariableReferenceNode ref) {
             appendStringField(out, depth + 1, "name", ref.name(), true);
         } else {
@@ -227,8 +313,12 @@ public final class CompilerStageJsonExporter {
             appendStringField(out, 4, "name", sym.name(), false);
             appendStringField(out, 4, "type", sym.type().typeName(), false);
             appendStringField(out, 4, "category", sym.type().category().name(), false);
-            appendField(out, 4, "floatingPoint", Boolean.toString(sym.type().isFloatingPoint()), false);
-            appendField(out, 4, "bitWidth", Integer.toString(sym.type().bitWidth()), false);
+            boolean floatingPoint = sym.type() instanceof NumericType numeric && numeric.isFloatingPoint();
+            int bitWidth = sym.type() instanceof NumericType numeric
+                    ? numeric.bitWidth()
+                    : sym.type().byteSize() * Byte.SIZE;
+            appendField(out, 4, "floatingPoint", Boolean.toString(floatingPoint), false);
+            appendField(out, 4, "bitWidth", Integer.toString(bitWidth), false);
             appendField(out, 4, "signed", Boolean.toString(sym.type().isSigned()), false);
             appendField(out, 4, "scopeDepth", Integer.toString(sym.scopeDepth()), false);
             appendField(out, 4, "final", Boolean.toString(sym.isFinal()), false);
@@ -262,7 +352,9 @@ public final class CompilerStageJsonExporter {
             appendStringField(out, 3, "severity", d.severity().name(), false);
             appendStringField(out, 3, "phase", d.phase().name(), false);
             appendStringField(out, 3, "message", d.message(), false);
-            appendOptionalLocationField(out, 3, d.location(), true);
+            appendOptionalLocationField(out, 3, d.location(), false);
+            appendOptionalDetailsField(out, 3, d.details(), false);
+            appendOptionalSpanField(out, 3, d.span(), true);
             indent(out, 2).append('}');
             if (i + 1 < diagnostics.size()) {
                 out.append(',');
@@ -537,6 +629,47 @@ public final class CompilerStageJsonExporter {
         } else {
             appendField(out, depth, "location", "null", last);
         }
+    }
+
+    private static void appendOptionalDetailsField(
+            StringBuilder out,
+            int depth,
+            Optional<String> details,
+            boolean last) {
+        appendField(
+                out,
+                depth,
+                "details",
+                details.map(CompilerStageJsonExporter::quote).orElse("null"),
+                last);
+    }
+
+    private static void appendOptionalSpanField(
+            StringBuilder out,
+            int depth,
+            Optional<SourceSpan> span,
+            boolean last) {
+        if (span.isEmpty()) {
+            appendField(out, depth, "span", "null", last);
+            return;
+        }
+        SourceSpan value = span.get();
+        indent(out, depth).append("\"span\": {\"start\": ")
+                .append(locationJson(value.start()))
+                .append(", \"end\": ")
+                .append(locationJson(value.end()))
+                .append('}');
+        if (!last) {
+            out.append(',');
+        }
+        out.append('\n');
+    }
+
+    private static String locationJson(SourceLocation location) {
+        return "{\"line\": " + location.line()
+                + ", \"column\": " + location.column()
+                + ", \"offset\": " + location.offset()
+                + '}';
     }
 
     private static void appendStringField(

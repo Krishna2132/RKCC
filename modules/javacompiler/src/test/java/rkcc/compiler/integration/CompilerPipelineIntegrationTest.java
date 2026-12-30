@@ -200,6 +200,23 @@ class CompilerPipelineIntegrationTest {
     }
 
     @Test
+    void exportsActionableDiagnosticDetailsAndLocationsToJson() {
+        CompilationResult result = pipeline.compile(
+                "diagnostic.java",
+                "int value = missing;");
+        String json = jsonExporter.toJson(result);
+
+        assertFalse(result.success());
+        assertTrue(json.contains("\"code\": \"SEM001\""));
+        assertTrue(json.contains("\"details\":"));
+        assertTrue(json.contains("Declare 'missing'"));
+        assertTrue(json.contains("\"location\":"));
+        assertTrue(json.contains("\"line\":"));
+        assertTrue(json.contains("\"column\":"));
+        assertTrue(json.contains("\"offset\":"));
+    }
+
+    @Test
     void supportsSemanticOnlyCompilationWithoutBackendGeneration() {
         CompilationRequest request = new CompilationRequest(
                 "semantic-only.java",
@@ -215,5 +232,296 @@ class CompilerPipelineIntegrationTest {
         assertTrue(result.semanticResult().isPresent());
         assertTrue(result.assembly().isEmpty());
         assertEquals(2, result.semanticResult().orElseThrow().visibleSymbols().size());
+    }
+
+    @Test
+    void compilesBooleanDeclarationsAssignmentsAndLiteralsEndToEnd() {
+        String source = """
+                boolean enabled = true;
+                boolean disabled = false;
+                boolean copied;
+                copied = enabled;
+                """;
+
+        CompilationResult result = pipeline.compile("boolean.java", source);
+
+        assertTrue(result.success(), result.formatDiagnostics(source));
+        assertEquals(rkcc.compiler.types.BooleanType.BOOLEAN,
+                result.semanticResult().orElseThrow().visibleSymbols().get("enabled").type());
+        assertTrue(result.formattedAst().orElseThrow().contains("BooleanLiteral: true"));
+
+        String assembly = result.assembly().orElseThrow();
+        assertTrue(assembly.contains("v_enabled: resb 1"));
+        assertTrue(assembly.contains("v_disabled: resb 1"));
+        assertTrue(assembly.contains("v_copied: resb 1"));
+        assertTrue(assembly.contains("mov ebx, 1"));
+        assertTrue(assembly.contains("mov byte [v_enabled], bl"));
+        assertTrue(assembly.contains("movzx ebx, byte [v_enabled]"));
+        var firstDeclaration = (rkcc.compiler.ast.VariableDeclarationNode) result.ast()
+                .orElseThrow().statements().get(0);
+        assertTrue(result.semanticResult().orElseThrow().typedAst()
+                .booleanConstantOf(firstDeclaration.initializer().orElseThrow()).orElseThrow());
+
+        String json = jsonExporter.toJson(result);
+        assertTrue(json.contains("\"resolvedType\": \"boolean\""));
+        assertTrue(json.contains("\"constantValue\": \"true\""));
+    }
+
+    @Test
+    void rejectsNumericBooleanAssignmentAndBooleanArithmetic() {
+        CompilationResult mismatch = pipeline.compile("mismatch.java", "boolean enabled = 1;");
+        assertFalse(mismatch.success());
+        assertEquals(CompilationStage.SEMANTIC_ANALYSIS, mismatch.failedStage().orElseThrow());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH, mismatch.diagnostics().get(0).code());
+        assertTrue(mismatch.assembly().isEmpty());
+
+        CompilationResult arithmetic =
+                pipeline.compile("arithmetic.java", "boolean enabled = true + false;");
+        assertFalse(arithmetic.success());
+        assertEquals(CompilationStage.SEMANTIC_ANALYSIS, arithmetic.failedStage().orElseThrow());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH, arithmetic.diagnostics().get(0).code());
+        assertTrue(arithmetic.assembly().isEmpty());
+
+        CompilationResult uninitialized =
+                pipeline.compile("uninitialized.java", "boolean enabled; boolean copy = enabled;");
+        assertFalse(uninitialized.success());
+        assertEquals(DiagnosticCode.SEM_UNINITIALIZED_VARIABLE,
+                uninitialized.diagnostics().get(0).code());
+        assertTrue(uninitialized.assembly().isEmpty());
+    }
+
+    @Test
+    void compilesBooleanLogicAndNumericComparisonsWithJavaPrecedence() {
+        String source = """
+                boolean precedence = true || false && false;
+                boolean negated = !false;
+                boolean equality = true == !false;
+                boolean ordering = 1 + 2 * 3 >= 7;
+                boolean floating = 0.0 / 0.0 != 1.0;
+                """;
+
+        CompilationResult result = pipeline.compile("boolean-operators.java", source);
+
+        assertTrue(result.success(), result.formatDiagnostics(source));
+        var unit = result.ast().orElseThrow();
+        var typedAst = result.semanticResult().orElseThrow().typedAst();
+        for (int i = 0; i < unit.statements().size(); i++) {
+            var declaration = (VariableDeclarationNode) unit.statements().get(i);
+            assertTrue(typedAst.booleanConstantOf(declaration.initializer().orElseThrow()).orElseThrow(),
+                    declaration.name());
+        }
+
+        String assembly = result.assembly().orElseThrow();
+        assertTrue(assembly.contains("ucomisd"));
+        assertTrue(assembly.contains("jp "));
+        assertTrue(assembly.contains("jge "));
+        assertTrue(assembly.contains("je "));
+        assertTrue(assembly.contains("setne "));
+        assertTrue(assembly.contains("logical_short"));
+
+        String guardedSource = "boolean guarded = false && (1 / 0 == 0);";
+        CompilationResult guarded = pipeline.compile("short-circuit.java", guardedSource);
+        assertTrue(guarded.success(), guarded.formatDiagnostics(guardedSource));
+        String guardedAssembly = guarded.assembly().orElseThrow();
+        assertTrue(guardedAssembly.indexOf("jz .L_logical_short")
+                < guardedAssembly.indexOf("jz __div_zero"));
+    }
+
+    @Test
+    void rejectsNonBooleanLogicalOperandsAndNonNumericRelationalOperands() {
+        CompilationResult logical = pipeline.compile("bad-logical.java", "boolean value = 1 && true;");
+        assertFalse(logical.success());
+        assertEquals(CompilationStage.SEMANTIC_ANALYSIS, logical.failedStage().orElseThrow());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH, logical.diagnostics().get(0).code());
+        assertTrue(logical.assembly().isEmpty());
+
+        CompilationResult relational = pipeline.compile("bad-relational.java", "boolean value = true < false;");
+        assertFalse(relational.success());
+        assertEquals(CompilationStage.SEMANTIC_ANALYSIS, relational.failedStage().orElseThrow());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH, relational.diagnostics().get(0).code());
+        assertTrue(relational.assembly().isEmpty());
+    }
+
+    @Test
+    void compilesIfElseWithScopedBlocksAndDefiniteAssignmentMerge() {
+        String source = """
+                int selected;
+                boolean condition = 2 < 3;
+                if (condition) {
+                    selected = 10;
+                } else {
+                    selected = 20;
+                }
+                int result = selected;
+                """;
+
+        CompilationResult result = pipeline.compile("if-else.java", source);
+
+        assertTrue(result.success(), result.formatDiagnostics(source));
+        assertTrue(result.formattedAst().orElseThrow().contains("IfStatement"));
+        assertTrue(result.formattedAst().orElseThrow().contains("Block"));
+        assertTrue(result.semanticResult().orElseThrow().visibleSymbols().containsKey("result"));
+        String json = jsonExporter.toJson(result);
+        assertTrue(json.contains("\"nodeKind\": \"IfStatement\""));
+        assertTrue(json.contains("\"thenBranch\":"));
+        assertTrue(json.contains("\"elseBranch\":"));
+        String assembly = result.assembly().orElseThrow();
+        assertTrue(assembly.contains("jz .L_if_else"));
+        assertTrue(assembly.contains("jmp .L_if_end"));
+        assertTrue(assembly.contains("v_selected: resd 1"));
+    }
+
+    @Test
+    void validatesIfConditionsAndBranchDefiniteAssignment() {
+        CompilationResult branchAssigned = pipeline.compile(
+                "branch-assigned.java",
+                "int value; boolean condition = true; "
+                        + "if (condition) { value = 1; } else { value = 2; } int copy = value;");
+        assertTrue(branchAssigned.success(), branchAssigned.formatDiagnostics(""));
+
+        CompilationResult constantBranch = pipeline.compile(
+                "constant-branch.java", "int value; if (true) { value = 1; } int copy = value;");
+        assertTrue(constantBranch.success(), constantBranch.formatDiagnostics(""));
+
+        CompilationResult maybeUnassigned = pipeline.compile(
+                "maybe-unassigned.java",
+                "boolean condition = true; int value; "
+                        + "if (condition) { value = 1; } int copy = value;");
+        assertFalse(maybeUnassigned.success());
+        assertEquals(DiagnosticCode.SEM_UNINITIALIZED_VARIABLE,
+                maybeUnassigned.diagnostics().get(0).code());
+
+        CompilationResult badCondition = pipeline.compile("bad-condition.java", "if (1) { int value = 1; }");
+        assertFalse(badCondition.success());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH, badCondition.diagnostics().get(0).code());
+    }
+
+    @Test
+    void rejectsBlockLocalEscapingItsScopeAndDeclarationWithoutBranchBlock() {
+        CompilationResult escaped = pipeline.compile(
+                "escaped.java", "if (true) { int scoped = 1; } int copy = scoped;");
+        assertFalse(escaped.success());
+        assertEquals(DiagnosticCode.SEM_UNDEFINED_VARIABLE, escaped.diagnostics().get(0).code());
+
+        CompilationResult nakedDeclaration = pipeline.compile(
+                "naked-declaration.java", "if (true) int scoped = 1;");
+        assertFalse(nakedDeclaration.success());
+        assertEquals(CompilationStage.SYNTAX_ANALYSIS, nakedDeclaration.failedStage().orElseThrow());
+    }
+
+    @Test
+    void compilesWhileAndThreeClauseForLoopsEndToEnd() {
+        String source = """
+                int counter = 0;
+                while (counter < 2) {
+                    counter = counter + 1;
+                }
+                int sum = 0;
+                for (int index = 0; index < 3; index = index + 1) {
+                    sum = sum + index;
+                }
+                int result = sum;
+                """;
+
+        CompilationResult result = pipeline.compile("loops.java", source);
+
+        assertTrue(result.success(), result.formatDiagnostics(source));
+        assertFalse(result.semanticResult().orElseThrow().visibleSymbols().containsKey("index"));
+        assertTrue(result.semanticResult().orElseThrow().visibleSymbols().containsKey("result"));
+        String formattedAst = result.formattedAst().orElseThrow();
+        assertTrue(formattedAst.contains("WhileStatement"));
+        assertTrue(formattedAst.contains("ForStatement"));
+        String json = jsonExporter.toJson(result);
+        assertTrue(json.contains("\"nodeKind\": \"WhileStatement\""));
+        assertTrue(json.contains("\"nodeKind\": \"ForStatement\""));
+
+        String assembly = result.assembly().orElseThrow();
+        assertTrue(assembly.contains(".L_while_condition"));
+        assertTrue(assembly.contains(".L_for_condition"));
+        assertTrue(assembly.contains(".L_for_end"));
+    }
+
+    @Test
+    void validatesLoopConditionsScopesAndLoopDefiniteAssignment() {
+        CompilationResult whileCondition =
+                pipeline.compile("while-condition.java", "while (1) { }");
+        assertFalse(whileCondition.success());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH, whileCondition.diagnostics().get(0).code());
+
+        CompilationResult badForCondition = pipeline.compile(
+                "bad-for-condition.java", "for (int index = 0; 1; index = index + 1) { }");
+        assertFalse(badForCondition.success());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH, badForCondition.diagnostics().get(0).code());
+
+        CompilationResult forCondition = pipeline.compile(
+                "for-condition.java", "for (int index = 0; index < 1; index = index + 1) { }");
+        assertTrue(forCondition.success(), forCondition.formatDiagnostics(""));
+
+        CompilationResult uninitializedAfterLoop = pipeline.compile(
+                "loop-assignment.java",
+                "boolean condition = false; int value; "
+                        + "while (condition) { value = 1; } int copy = value;");
+        assertFalse(uninitializedAfterLoop.success());
+        assertEquals(DiagnosticCode.SEM_UNINITIALIZED_VARIABLE,
+                uninitializedAfterLoop.diagnostics().get(0).code());
+
+        CompilationResult escaped = pipeline.compile(
+                "for-scope.java", "for (int index = 0; index < 1; index = index + 1) { } int copy = index;");
+        assertFalse(escaped.success());
+        assertEquals(DiagnosticCode.SEM_UNDEFINED_VARIABLE, escaped.diagnostics().get(0).code());
+
+        CompilationResult omittedClauses = pipeline.compile(
+                "for-omitted.java", "for (;;) { }");
+        assertTrue(omittedClauses.success(), omittedClauses.formatDiagnostics(""));
+        assertTrue(omittedClauses.formattedAst().orElseThrow().contains("True"));
+
+        CompilationResult outerAssignment = pipeline.compile(
+                "for-outer-assignment.java",
+                "int index; for (index = 0; index < 1; index = index + 1) { } int copy = index;");
+        assertTrue(outerAssignment.success(), outerAssignment.formatDiagnostics(""));
+    }
+
+    @Test
+    void compilesBreakContinueAndIncrementDecrementUpdates() {
+        String source = """
+                int i = 0;
+                while (i < 10) {
+                    i++;
+                    if (i == 2) {
+                        continue;
+                    }
+                    if (i == 4) {
+                        break;
+                    }
+                }
+                int j = 0;
+                for (; j < 3; ++j) {
+                    j--;
+                }
+                """;
+
+        CompilationResult result = pipeline.compile("loop-control.java", source);
+        assertTrue(result.success(), result.formatDiagnostics(source));
+        assertTrue(result.formattedAst().orElseThrow().contains("UpdateExpression"));
+        assertTrue(result.assembly().orElseThrow().contains("jmp "));
+        assertTrue(jsonExporter.toJson(result).contains("BreakStatement"));
+    }
+
+    @Test
+    void rejectsLoopControlOutsideLoopsAndInvalidUpdateTargets() {
+        CompilationResult breakOutside = pipeline.compile("break-outside.java", "break;");
+        assertFalse(breakOutside.success());
+        assertEquals(DiagnosticCode.SEM_CONTROL_FLOW, breakOutside.diagnostics().get(0).code());
+
+        CompilationResult continueOutside = pipeline.compile("continue-outside.java", "continue;");
+        assertFalse(continueOutside.success());
+        assertEquals(DiagnosticCode.SEM_CONTROL_FLOW, continueOutside.diagnostics().get(0).code());
+
+        CompilationResult booleanUpdate = pipeline.compile(
+                "boolean-update.java", "boolean enabled = true; enabled++;");
+        assertFalse(booleanUpdate.success());
+        assertEquals(DiagnosticCode.TYP_TYPE_MISMATCH,
+                booleanUpdate.diagnostics().get(0).code());
+
     }
 }

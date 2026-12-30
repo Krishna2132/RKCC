@@ -31,9 +31,9 @@ import rkcc.compiler.lexer.ListTokenStream;
 import rkcc.compiler.lexer.Token;
 import rkcc.compiler.metrics.CacheStatus;
 import rkcc.compiler.metrics.CompilationMetrics;
-import rkcc.compiler.parser.BooleanTypeParser;
 import rkcc.compiler.parser.FloatingPointTypeParser;
 import rkcc.compiler.parser.IntegralTypeParser;
+import rkcc.compiler.parser.BooleanTypeParser;
 import rkcc.compiler.parser.Parser;
 import rkcc.compiler.semantic.SemanticAnalysisResult;
 import rkcc.compiler.semantic.SemanticAnalyzer;
@@ -363,14 +363,15 @@ public final class CompilerPipeline {
                     diagnostics);
         }
 
-        // Stage 4: Typed TAC generation and validation
-        long tacStart = System.nanoTime();
-        tacProgram = astToTacGenerator.generate(semanticNode, semanticResult, request.sourceName());
-        tacGenNanos = System.nanoTime() - tacStart;
-        clock.tacGen = tacGenNanos;
-
-        TacValidator.ValidationResult irValidation = tacValidator.validate(tacProgram, diagnostics);
-        if (!irValidation.valid() || diagnostics.hasErrors()) {
+        // Stage 4-6: Typed TAC, analysis graphs, and post-TAC optimization for supported numeric programs
+        boolean tacSupported = AstToTacGenerator.supports(semanticNode);
+        if (!tacSupported && request.useTacBackend()) {
+            diagnostics.report(new Diagnostic(
+                    DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
+                    DiagnosticSeverity.ERROR,
+                    CompilerPhase.IR_GENERATION,
+                    "Typed TAC backend does not yet support boolean expressions or structured control-flow statements; use the default backend.",
+                    null));
             return failure(
                     request,
                     CompilationStage.IR_GENERATION,
@@ -379,7 +380,7 @@ public final class CompilerPipeline {
                     formattedAst,
                     semanticNode,
                     semanticResult,
-                    tacProgram,
+                    null,
                     null,
                     null,
                     null,
@@ -390,31 +391,14 @@ public final class CompilerPipeline {
                     diagnostics);
         }
 
-        // Stage 5: Analysis graphs (CFG, Dependency Graph, Call Graph)
-        long cfgStart = System.nanoTime();
-        controlFlowGraph = cfgBuilder.build(tacProgram);
-        cfgGenNanos = System.nanoTime() - cfgStart;
-        clock.cfgGen = cfgGenNanos;
+        if (tacSupported) {
+            long tacStart = System.nanoTime();
+            tacProgram = astToTacGenerator.generate(semanticNode, semanticResult, request.sourceName());
+            tacGenNanos = System.nanoTime() - tacStart;
+            clock.tacGen = tacGenNanos;
 
-        long depStart = System.nanoTime();
-        dependencyGraph = dependencyGraphBuilder.build(tacProgram, controlFlowGraph);
-        depGraphNanos = System.nanoTime() - depStart;
-        clock.depGraph = depGraphNanos;
-
-        long callStart = System.nanoTime();
-        callGraph = callGraphBuilder.buildForProgram(tacProgram);
-        clock.callGraph = System.nanoTime() - callStart;
-
-        // Stage 6: Optional post-TAC optimization (-O1)
-        if (request.optimizationLevel().isEnabled()) {
-            long optStart = System.nanoTime();
-            optimizedTacProgram = tacOptimizer.optimize(tacProgram);
-            optNanos = System.nanoTime() - optStart;
-            clock.tacOpt = optNanos;
-
-            TacValidator.ValidationResult optValidation =
-                    tacValidator.validate(optimizedTacProgram, diagnostics);
-            if (!optValidation.valid() || diagnostics.hasErrors()) {
+            TacValidator.ValidationResult irValidation = tacValidator.validate(tacProgram, diagnostics);
+            if (!irValidation.valid() || diagnostics.hasErrors()) {
                 return failure(
                         request,
                         CompilationStage.IR_GENERATION,
@@ -424,14 +408,59 @@ public final class CompilerPipeline {
                         semanticNode,
                         semanticResult,
                         tacProgram,
-                        optimizedTacProgram,
-                        dependencyGraph,
-                        controlFlowGraph,
-                        callGraph,
+                        null,
+                        null,
+                        null,
+                        null,
                         buildMetrics(astGenNanos, semanticNanos, tacGenNanos, depGraphNanos,
                                 cfgGenNanos, optNanos, asmGenNanos, tacProgram, optimizedTacProgram,
                                 dependencyGraph, controlFlowGraph),
                         diagnostics);
+            }
+
+            // Stage 5: Analysis graphs (CFG, Dependency Graph, Call Graph)
+            long cfgStart = System.nanoTime();
+            controlFlowGraph = cfgBuilder.build(tacProgram);
+            cfgGenNanos = System.nanoTime() - cfgStart;
+            clock.cfgGen = cfgGenNanos;
+
+            long depStart = System.nanoTime();
+            dependencyGraph = dependencyGraphBuilder.build(tacProgram, controlFlowGraph);
+            depGraphNanos = System.nanoTime() - depStart;
+            clock.depGraph = depGraphNanos;
+
+            long callStart = System.nanoTime();
+            callGraph = callGraphBuilder.buildForProgram(tacProgram);
+            clock.callGraph = System.nanoTime() - callStart;
+
+            // Stage 6: Optional post-TAC optimization (-O1)
+            if (request.optimizationLevel().isEnabled()) {
+                long optStart = System.nanoTime();
+                optimizedTacProgram = tacOptimizer.optimize(tacProgram);
+                optNanos = System.nanoTime() - optStart;
+                clock.tacOpt = optNanos;
+
+                TacValidator.ValidationResult optValidation =
+                        tacValidator.validate(optimizedTacProgram, diagnostics);
+                if (!optValidation.valid() || diagnostics.hasErrors()) {
+                    return failure(
+                            request,
+                            CompilationStage.IR_GENERATION,
+                            tokens,
+                            ast,
+                            formattedAst,
+                            semanticNode,
+                            semanticResult,
+                            tacProgram,
+                            optimizedTacProgram,
+                            dependencyGraph,
+                            controlFlowGraph,
+                            callGraph,
+                            buildMetrics(astGenNanos, semanticNanos, tacGenNanos, depGraphNanos,
+                                    cfgGenNanos, optNanos, asmGenNanos, tacProgram, optimizedTacProgram,
+                                    dependencyGraph, controlFlowGraph),
+                            diagnostics);
+                }
             }
         }
 
@@ -450,11 +479,11 @@ public final class CompilerPipeline {
                     Optional.of(formattedAst),
                     Optional.of(semanticNode),
                     Optional.of(semanticResult),
-                    Optional.of(tacProgram),
+                    Optional.ofNullable(tacProgram),
                     Optional.ofNullable(optimizedTacProgram),
-                    Optional.of(dependencyGraph),
-                    Optional.of(controlFlowGraph),
-                    Optional.of(callGraph),
+                    Optional.ofNullable(dependencyGraph),
+                    Optional.ofNullable(controlFlowGraph),
+                    Optional.ofNullable(callGraph),
                     Optional.of(metrics),
                     Optional.empty(),
                     diagnostics.getDiagnostics());
@@ -558,11 +587,11 @@ public final class CompilerPipeline {
                     Optional.of(formattedAst),
                     Optional.of(semanticNode),
                     Optional.of(semanticResult),
-                    Optional.of(tacProgram),
+                    Optional.ofNullable(tacProgram),
                     Optional.ofNullable(optimizedTacProgram),
-                    Optional.of(dependencyGraph),
-                    Optional.of(controlFlowGraph),
-                    Optional.of(callGraph),
+                    Optional.ofNullable(dependencyGraph),
+                    Optional.ofNullable(controlFlowGraph),
+                    Optional.ofNullable(callGraph),
                     Optional.of(metrics),
                     Optional.of(assembly),
                     diagnostics.getDiagnostics());
