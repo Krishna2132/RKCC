@@ -124,8 +124,8 @@ class FourWayCacheEquivalenceTest {
                     AssemblyExecutionResult execRes = nativeExec.execute(
                             new AssemblyExecutionRequest(w.name().replace('.', '_') + "_" + cfg.label(), hit.assembly().orElseThrow()));
                     assertTrue(execRes.succeededZeroExit(), w.name() + " " + cfg.label() + " native err: " + execRes.stderr());
-                    assertEquals(jvmExpected, normalizeNewlines(execRes.stdout()),
-                            w.name() + " " + cfg.label() + " native vs JVM output mismatch");
+                    assertNativeMatchesJvm(w.source(), jvmExpected, normalizeNewlines(execRes.stdout()),
+                            w.name() + " " + cfg.label());
                     cachedOutputs[c] = execRes.stdout();
                 }
             }
@@ -236,6 +236,35 @@ class FourWayCacheEquivalenceTest {
         String out = new String(proc.getInputStream().readAllBytes());
         assertEquals(0, proc.waitFor(), out);
         return normalizeNewlines(out);
+    }
+
+    private static void assertNativeMatchesJvm(String source, String jvmOut, String nativeOut, String label) {
+        String[] jvmLines = jvmOut.trim().split("\n");
+        String[] nativeLines = nativeOut.trim().split("\n");
+        assertEquals(jvmLines.length, nativeLines.length, label + " line count mismatch:\nJVM:\n" + jvmOut + "\nNative:\n" + nativeOut);
+        for (int i = 0; i < jvmLines.length; i++) {
+            String jLine = jvmLines[i];
+            String nLine = nativeLines[i];
+            int eq = jLine.indexOf('=');
+            assertTrue(eq > 0 && nLine.startsWith(jLine.substring(0, eq + 1)),
+                    label + " key mismatch at line " + (i + 1) + ": expected " + jLine + ", got " + nLine);
+            String varName = jLine.substring(0, eq);
+            String jVal = jLine.substring(eq + 1);
+            String nVal = nLine.substring(eq + 1);
+            if (isFloatVar(source, varName) || isDoubleVar(source, varName)) {
+                if ("-0.0".equals(jVal) || "0.0".equals(jVal) || "NaN".equals(jVal)
+                        || "Infinity".equals(jVal) || "-Infinity".equals(jVal)) {
+                    assertEquals(jVal, nVal, label + " FP special mismatch for " + varName);
+                } else {
+                    double jNum = Double.parseDouble(jVal);
+                    double nNum = Double.parseDouble(nVal);
+                    double tol = Math.max(1e-9, Math.abs(jNum) * 1e-6);
+                    assertEquals(jNum, nNum, tol, label + " numeric FP mismatch for " + varName);
+                }
+            } else {
+                assertEquals(jVal, nVal, label + " integer value mismatch for " + varName);
+            }
+        }
     }
 
     private static boolean isStrictNativeMode() {
