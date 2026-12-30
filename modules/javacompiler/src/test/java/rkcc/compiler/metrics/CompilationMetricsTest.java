@@ -113,6 +113,25 @@ class CompilationMetricsTest {
     }
 
     @Test
+    void fullPipelineStagesIncludeTacGraphsAndOptimizersInOrder() {
+        CompilationMetrics full = new CompilationMetrics(
+                100, 200, 50, 300, 400, 150, 160, 40, 250, 180, 500, 3_000,
+                CacheStatus.MISS, 20, CompilationMetrics.NOT_MEASURED,
+                CompilationMetrics.NOT_MEASURED, CompilationMetrics.NOT_MEASURED, CompilationMetrics.NOT_MEASURED);
+        assertEquals(
+                List.of(
+                        "Lexing", "Parsing", "AST formatting", "Semantic analysis",
+                        "TAC generation", "CFG construction", "Dependency graph", "Call graph",
+                        "TAC optimization", "Semantic AST optimization", "Code generation"),
+                List.copyOf(full.stageNanos().keySet()));
+        assertEquals(2_330L, full.frontendNanos());
+        CompilationMetrics hit = full.asCacheHit(90);
+        assertTrue(hit.stageNanos().isEmpty());
+        assertEquals(3_000L, hit.originalTotalNanos());
+        assertEquals(90L, hit.totalNanos());
+    }
+
+    @Test
     void rejectsANullCacheStatus() {
         assertThrows(NullPointerException.class, () -> new CompilationMetrics(0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0));
     }

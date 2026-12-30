@@ -198,6 +198,28 @@ class CompilerPipelineMetricsAndCacheTest {
         assertEquals(CacheStatus.HIT, pipeline.compile(defaultO1).accelerationMetrics().orElseThrow().cacheStatus());
         assertEquals(CacheStatus.HIT, pipeline.compile(tacO0).accelerationMetrics().orElseThrow().cacheStatus());
         assertEquals(CacheStatus.HIT, pipeline.compile(tacO1).accelerationMetrics().orElseThrow().cacheStatus());
+
+        // Verify backend-specific stage timing boundaries (no optimization reported at O0; semantic vs TAC at O1)
+        CompilationMetrics mDefO0 = r0.accelerationMetrics().orElseThrow();
+        CompilationMetrics mDefO1 = r1.accelerationMetrics().orElseThrow();
+        CompilationMetrics mTacO0 = r2.accelerationMetrics().orElseThrow();
+        CompilationMetrics mTacO1 = r3.accelerationMetrics().orElseThrow();
+
+        assertEquals(NOT, mDefO0.tacOptNanos());
+        assertEquals(NOT, mDefO0.semanticOptNanos());
+        assertTrue(mDefO0.tacGenNanos() > 0 && mDefO0.cfgGenNanos() > 0 && mDefO0.depGraphNanos() > 0);
+        assertTrue(mDefO1.tacOptNanos() >= 0 && mDefO1.semanticOptNanos() >= 0);
+        assertEquals(NOT, mTacO0.tacOptNanos());
+        assertEquals(NOT, mTacO0.semanticOptNanos());
+        assertTrue(mTacO1.tacOptNanos() >= 0);
+        assertEquals(NOT, mTacO1.semanticOptNanos(), "TAC backend should not run SemanticAstOptimizer");
+        assertTrue(mDefO1.totalNanos() >= mDefO1.frontendNanos());
+        assertTrue(mTacO1.totalNanos() >= mTacO1.frontendNanos());
+
+        // Clearing cache forces fresh MISS and preserves source reversion behavior
+        cache.clear();
+        assertEquals(0, cache.size());
+        assertEquals(CacheStatus.MISS, pipeline.compile(tacO1).accelerationMetrics().orElseThrow().cacheStatus());
     }
 
     @Test

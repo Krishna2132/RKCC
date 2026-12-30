@@ -24,6 +24,12 @@ public record CompilationMetrics(
         long parseNanos,
         long astFormatNanos,
         long semanticNanos,
+        long tacGenNanos,
+        long cfgGenNanos,
+        long depGraphNanos,
+        long callGraphNanos,
+        long tacOptNanos,
+        long semanticOptNanos,
         long codegenNanos,
         long totalNanos,
         CacheStatus cacheStatus,
@@ -36,11 +42,35 @@ public record CompilationMetrics(
     public static final long NOT_MEASURED = -1L;
 
     private static final CompilationMetrics NONE = new CompilationMetrics(
-            NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
+            NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
+            NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
+            NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
             CacheStatus.NOT_USED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED);
 
     public CompilationMetrics {
         Objects.requireNonNull(cacheStatus, "cacheStatus must not be null");
+    }
+
+    /** Backward-compatible 12-argument constructor leaving TAC, graph, and optimization stages unmeasured. */
+    public CompilationMetrics(
+            long lexNanos,
+            long parseNanos,
+            long astFormatNanos,
+            long semanticNanos,
+            long codegenNanos,
+            long totalNanos,
+            CacheStatus cacheStatus,
+            long cacheLookupNanos,
+            long originalTotalNanos,
+            long nativeAssembleNanos,
+            long nativeLinkNanos,
+            long nativeRunNanos) {
+        this(
+                lexNanos, parseNanos, astFormatNanos, semanticNanos,
+                NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
+                NOT_MEASURED, NOT_MEASURED, codegenNanos, totalNanos,
+                cacheStatus, cacheLookupNanos, originalTotalNanos,
+                nativeAssembleNanos, nativeLinkNanos, nativeRunNanos);
     }
 
     /** Metrics for a result that was produced without any measurement (e.g. built by hand in a test). */
@@ -51,7 +81,9 @@ public record CompilationMetrics(
     /** The same measurements as a cache hit: nothing ran, only the lookup was timed. */
     public CompilationMetrics asCacheHit(long lookupNanos) {
         return new CompilationMetrics(
-                NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
+                NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
+                NOT_MEASURED, NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
+                NOT_MEASURED, NOT_MEASURED, NOT_MEASURED,
                 lookupNanos, CacheStatus.HIT, lookupNanos,
                 originalTotalNanos >= 0 ? originalTotalNanos : totalNanos,
                 NOT_MEASURED, NOT_MEASURED, NOT_MEASURED);
@@ -62,7 +94,10 @@ public record CompilationMetrics(
      * the cache machinery (key hashing, lookup, bookkeeping) and the wall time of the whole call.
      */
     public CompilationMetrics forCacheMiss(long lookupNanos, long callNanos) {
-        return new CompilationMetrics(lexNanos, parseNanos, astFormatNanos, semanticNanos, codegenNanos,
+        return new CompilationMetrics(
+                lexNanos, parseNanos, astFormatNanos, semanticNanos,
+                tacGenNanos, cfgGenNanos, depGraphNanos, callGraphNanos,
+                tacOptNanos, semanticOptNanos, codegenNanos,
                 callNanos, CacheStatus.MISS, lookupNanos, originalTotalNanos,
                 nativeAssembleNanos, nativeLinkNanos, nativeRunNanos);
     }
@@ -70,17 +105,23 @@ public record CompilationMetrics(
     /** Copy that also carries the native assemble / link / run durations of {@code execution}. */
     public CompilationMetrics withNative(AssemblyExecutionResult execution) {
         Objects.requireNonNull(execution, "execution must not be null");
-        return new CompilationMetrics(lexNanos, parseNanos, astFormatNanos, semanticNanos, codegenNanos,
+        return new CompilationMetrics(
+                lexNanos, parseNanos, astFormatNanos, semanticNanos,
+                tacGenNanos, cfgGenNanos, depGraphNanos, callGraphNanos,
+                tacOptNanos, semanticOptNanos, codegenNanos,
                 totalNanos, cacheStatus, cacheLookupNanos, originalTotalNanos,
                 execution.assembleResult().map(r -> r.duration().toNanos()).orElse(NOT_MEASURED),
                 execution.linkResult().map(r -> r.duration().toNanos()).orElse(NOT_MEASURED),
                 execution.runResult().map(r -> r.duration().toNanos()).orElse(NOT_MEASURED));
     }
 
-    /** Sum of the in-process compiler stages that were measured (lex, parse, AST format, semantic, codegen). */
+    /** Sum of the in-process compiler stages that were measured (frontend, IR/graphs, optimization, codegen). */
     public long frontendNanos() {
         long sum = 0;
-        for (long v : new long[]{lexNanos, parseNanos, astFormatNanos, semanticNanos, codegenNanos}) {
+        for (long v : new long[]{
+                lexNanos, parseNanos, astFormatNanos, semanticNanos,
+                tacGenNanos, cfgGenNanos, depGraphNanos, callGraphNanos,
+                tacOptNanos, semanticOptNanos, codegenNanos}) {
             if (v > 0) sum += v;
         }
         return sum;
@@ -101,6 +142,12 @@ public record CompilationMetrics(
         put(m, "Parsing", parseNanos);
         put(m, "AST formatting", astFormatNanos);
         put(m, "Semantic analysis", semanticNanos);
+        put(m, "TAC generation", tacGenNanos);
+        put(m, "CFG construction", cfgGenNanos);
+        put(m, "Dependency graph", depGraphNanos);
+        put(m, "Call graph", callGraphNanos);
+        put(m, "TAC optimization", tacOptNanos);
+        put(m, "Semantic AST optimization", semanticOptNanos);
         put(m, "Code generation", codegenNanos);
         put(m, "Native assemble", nativeAssembleNanos);
         put(m, "Native link", nativeLinkNanos);

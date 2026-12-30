@@ -236,7 +236,9 @@ public final class CompilerPipeline {
         CompilationResult result = compileStages(request, clock);
         long total = System.nanoTime() - start;
         return result.withAccelerationMetrics(new CompilationMetrics(
-                clock.lex, clock.parse, clock.astFormat, clock.semantic, clock.codegen, total,
+                clock.lex, clock.parse, clock.astFormat, clock.semantic,
+                clock.tacGen, clock.cfgGen, clock.depGraph, clock.callGraph,
+                clock.tacOpt, clock.semanticOpt, clock.codegen, total,
                 CacheStatus.NOT_USED, CompilationMetrics.NOT_MEASURED, CompilationMetrics.NOT_MEASURED,
                 CompilationMetrics.NOT_MEASURED, CompilationMetrics.NOT_MEASURED, CompilationMetrics.NOT_MEASURED));
     }
@@ -247,6 +249,12 @@ public final class CompilerPipeline {
         long parse = CompilationMetrics.NOT_MEASURED;
         long astFormat = CompilationMetrics.NOT_MEASURED;
         long semantic = CompilationMetrics.NOT_MEASURED;
+        long tacGen = CompilationMetrics.NOT_MEASURED;
+        long cfgGen = CompilationMetrics.NOT_MEASURED;
+        long depGraph = CompilationMetrics.NOT_MEASURED;
+        long callGraph = CompilationMetrics.NOT_MEASURED;
+        long tacOpt = CompilationMetrics.NOT_MEASURED;
+        long semanticOpt = CompilationMetrics.NOT_MEASURED;
         long codegen = CompilationMetrics.NOT_MEASURED;
     }
 
@@ -390,6 +398,7 @@ public final class CompilerPipeline {
         long tacStart = System.nanoTime();
         tacProgram = astToTacGenerator.generate(semanticNode, semanticResult, request.sourceName());
         tacGenNanos = System.nanoTime() - tacStart;
+        clock.tacGen = tacGenNanos;
 
         TacValidator.ValidationResult irValidation = tacValidator.validate(tacProgram, diagnostics);
         if (!irValidation.valid() || diagnostics.hasErrors()) {
@@ -416,18 +425,23 @@ public final class CompilerPipeline {
         long cfgStart = System.nanoTime();
         controlFlowGraph = cfgBuilder.build(tacProgram);
         cfgGenNanos = System.nanoTime() - cfgStart;
+        clock.cfgGen = cfgGenNanos;
 
         long depStart = System.nanoTime();
         dependencyGraph = dependencyGraphBuilder.build(tacProgram, controlFlowGraph);
         depGraphNanos = System.nanoTime() - depStart;
+        clock.depGraph = depGraphNanos;
 
+        long callStart = System.nanoTime();
         callGraph = callGraphBuilder.buildForProgram(tacProgram);
+        clock.callGraph = System.nanoTime() - callStart;
 
         // Stage 6: Optional post-TAC optimization (-O1)
         if (request.optimizationLevel().isEnabled()) {
             long optStart = System.nanoTime();
             optimizedTacProgram = tacOptimizer.optimize(tacProgram);
             optNanos = System.nanoTime() - optStart;
+            clock.tacOpt = optNanos;
 
             TacValidator.ValidationResult optValidation =
                     tacValidator.validate(optimizedTacProgram, diagnostics);
@@ -505,7 +519,7 @@ public final class CompilerPipeline {
                     diagnostics);
         }
 
-        // Stage 7: x86-64 assembly generation (legacy AST default at -O0; TAC backend when -O1 or --tac-codegen)
+        // Stage 7: x86-64 assembly generation (legacy AST default at -O0; TAC backend or AST optimizer at -O1)
         long asmStart = System.nanoTime();
         stageStart = asmStart;
         try {
@@ -517,12 +531,15 @@ public final class CompilerPipeline {
                         X86AssemblyGenerator.OutputMode.DEFAULT,
                         request.optimizationLevel());
             } else if (request.optimizationLevel().isEnabled()) {
+                long semOptStart = System.nanoTime();
                 SemanticAstOptimizer.OptimizedProgram optimized =
                         astOptimizer.optimize(semanticNode, semanticResult.typedAst());
                 SemanticAnalysisResult optimizedAnalysis = new SemanticAnalysisResult(
                         optimized.typedAst(),
                         semanticResult.visibleSymbols(),
                         semanticResult.diagnostics());
+                clock.semanticOpt = System.nanoTime() - semOptStart;
+                stageStart = System.nanoTime();
                 rkcc.compiler.semantic.OptimizationLevel semOptLevel =
                         rkcc.compiler.semantic.OptimizationLevel.STANDARD;
                 assembly = assemblyGenerator.generate(
@@ -534,6 +551,7 @@ public final class CompilerPipeline {
                 assembly = assemblyGenerator.generate(semanticNode, semanticResult);
             }
             asmGenNanos = System.nanoTime() - asmStart;
+            clock.codegen = System.nanoTime() - stageStart;
             CompilerMetrics metrics = buildMetrics(
                     astGenNanos, semanticNanos, tacGenNanos, depGraphNanos,
                     cfgGenNanos, optNanos, asmGenNanos, tacProgram, optimizedTacProgram,
@@ -577,7 +595,9 @@ public final class CompilerPipeline {
                             dependencyGraph, controlFlowGraph),
                     diagnostics);
         } finally {
-            clock.codegen = System.nanoTime() - stageStart;
+            if (clock.codegen == CompilationMetrics.NOT_MEASURED) {
+                clock.codegen = System.nanoTime() - stageStart;
+            }
         }
     }
 
