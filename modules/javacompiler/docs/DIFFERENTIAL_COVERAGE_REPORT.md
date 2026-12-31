@@ -19,7 +19,7 @@
 | E — Numeric Promotion & Casts | `NumericConversionDifferentialTest` | 10 (`CAST-001`..`010`) | 4-way JVM + ELF64 |
 | F — Bitwise & Shift Masking | `BitwiseShiftDifferentialTest` | 9 (`SHIFT-001`..`009`) | 4-way JVM + ELF64 |
 | G — Assignments & Dependencies | `AssignmentDifferentialTest` | 8 (`ASSIGN-001`..`008`) | 4-way JVM + ELF64 |
-| H — Eval Order & Control Flow | `ControlFlowDifferentialTest` | 6 (`CTRL-001`..`006`) + 15 (`CTRL-CF-001`..`015`) + 5 unsup | **Full 4-way JVM + ELF64** (all 4 configs) + syntax rejection |
+| H — Eval Order & Control Flow | `ControlFlowDifferentialTest` | 6 (`CTRL-001`..`006`) + 18 (`CTRL-CF-001`..`018`) + 5 unsup | **Full 4-way JVM + ELF64** (all 4 configs) + syntax rejection |
 | I — Optimization Equivalence | `OptimizationEquivalenceDifferentialTest` | 12 (`OPT-001`..`012`) + reduction | 4-way JVM + ELF64 |
 | J — Invalid Program Diagnostics | `InvalidProgramDifferentialTest` | 12 (`INVALID-001`..`012`) | 4-way diagnostic rejection + `javac` |
 | Framework & Cache Parity | `FourWayDifferentialFrameworkTest` | 7 | Self-tests + 4-way smoke + `CompilationCache` parity & control-flow isolation |

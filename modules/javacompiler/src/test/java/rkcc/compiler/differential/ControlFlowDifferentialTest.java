@@ -286,7 +286,56 @@ class ControlFlowDifferentialTest {
                             sum = sum + i;
                         }
                         """,
-                        List.of(OutputVar.ofInt("sum"))));
+                        List.of(OutputVar.ofInt("sum"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-016",
+                        """
+                        int w = 10;
+                        int wCount = 0;
+                        while (w < 10) {
+                            wCount = wCount + 1;
+                            w++;
+                        }
+                        int fCount = 0;
+                        for (int i = 5; i < 5; i++) {
+                            fCount = fCount + i;
+                        }
+                        boolean ran = (wCount > 0) || (fCount > 0);
+                        """,
+                        List.of(OutputVar.ofInt("wCount"), OutputVar.ofInt("fCount"),
+                                OutputVar.ofBoolean("ran"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-017",
+                        """
+                        int val = 2147483645;
+                        for (int step = 0; step < 5; step++) {
+                            val = val + 1;
+                        }
+                        byte bv = 125;
+                        for (int k = 0; k < 5; k++) {
+                            bv++;
+                        }
+                        """,
+                        List.of(OutputVar.ofInt("val"), OutputVar.ofByte("bv"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-018",
+                        """
+                        int base = 6;
+                        int inv = base * 2 + 1;
+                        int dead = 999;
+                        int acc = 0;
+                        for (int i = 0; i < 4; i++) {
+                            int temp = i * 4;
+                            if (i % 2 == 0) {
+                                acc = acc + inv + temp;
+                            } else {
+                                acc = acc + (i * 4);
+                            }
+                        }
+                        dead = acc - 1;
+                        """,
+                        List.of(OutputVar.ofInt("inv"), OutputVar.ofInt("acc"),
+                                OutputVar.ofInt("dead"))));
     }
 
     @ParameterizedTest(name = "{0}")
