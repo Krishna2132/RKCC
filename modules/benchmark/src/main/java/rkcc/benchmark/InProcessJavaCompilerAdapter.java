@@ -1,218 +1,165 @@
 package rkcc.benchmark;
 
-import java.util.List;
-import rkcc.compiler.ast.AssignmentNode;
-import rkcc.compiler.ast.AstNode;
-import rkcc.compiler.ast.BinaryExpressionNode;
-import rkcc.compiler.ast.CastExpressionNode;
-import rkcc.compiler.ast.CompilationUnit;
-import rkcc.compiler.ast.Statement;
-import rkcc.compiler.ast.UnaryExpressionNode;
-import rkcc.compiler.ast.VariableDeclarationNode;
+import java.nio.charset.StandardCharsets;
+import rkcc.compiler.cache.CompilationCache;
 import rkcc.compiler.codegen.X86AssemblyGenerator;
-import rkcc.compiler.core.TypeRegistry;
-import rkcc.compiler.diagnostics.CompilerException;
-import rkcc.compiler.diagnostics.DiagnosticCollector;
-import rkcc.compiler.integration.AstSemanticAdapter;
-import rkcc.compiler.integration.CompilationStage;
-import rkcc.compiler.lexer.Lexer;
-import rkcc.compiler.lexer.ListTokenStream;
-import rkcc.compiler.lexer.Token;
-import rkcc.compiler.parser.FloatingPointTypeParser;
-import rkcc.compiler.parser.IntegralTypeParser;
-import rkcc.compiler.parser.Parser;
-import rkcc.compiler.semantic.OptimizationLevel;
-import rkcc.compiler.semantic.SemanticAnalysisResult;
-import rkcc.compiler.semantic.SemanticAnalyzer;
-import rkcc.compiler.semantic.SemanticAstOptimizer;
-import rkcc.compiler.semantic.SemanticNode;
+import rkcc.compiler.integration.CompilationRequest;
+import rkcc.compiler.integration.CompilationResult;
+import rkcc.compiler.integration.CompilerMetrics;
+import rkcc.compiler.integration.CompilerPipeline;
+import rkcc.compiler.metrics.CacheStatus;
+import rkcc.compiler.metrics.CompilationMetrics;
 
 /**
- * Measures individual compiler stages in-process using {@link System#nanoTime()} without adding
- * formatting, source generation, or process-spawn overhead to stage timings.
+ * Measures individual compiler stages in-process using the unified {@link CompilerPipeline},
+ * {@link CompilationRequest}, {@link CompilationResult}, and {@link CompilationCache}.
  */
 public final class InProcessJavaCompilerAdapter implements CompilerAdapter {
 
     @Override
     public CompileExecutionResult compileTimed(GeneratedProgram program, BenchmarkConfigId config) {
-        if (config.accelerationEnabled()) {
-            TimingMetrics empty = new TimingMetrics(null, null, null, null, null, null, null, null, null, null, null);
-            StructuralMetrics emptyStruct = new StructuralMetrics(program.statementCount(), null, null, null, null, null, null, null, null);
-            return new CompileExecutionResult(
-                    false, null, null, null, List.of(), empty, emptyStruct,
-                    "Config " + config + " unavailable: acceleration/caching not implemented on upstream/main.");
-        }
-
-        X86AssemblyGenerator assemblyGenerator = new X86AssemblyGenerator();
-        TypeRegistry typeRegistry = new TypeRegistry();
-        typeRegistry.register(new IntegralTypeParser(assemblyGenerator));
-        typeRegistry.register(new FloatingPointTypeParser(assemblyGenerator));
-
-        Lexer lexer = new Lexer();
-        Parser parser = new Parser(typeRegistry);
-        AstSemanticAdapter adapter = new AstSemanticAdapter();
-        SemanticAnalyzer semanticAnalyzer = new SemanticAnalyzer();
-        SemanticAstOptimizer astOptimizer = new SemanticAstOptimizer();
-        DiagnosticCollector diagnostics = new DiagnosticCollector();
-
-        long compileStart = System.nanoTime();
-        Long lexerNs = null;
-        Long parserNs = null;
-        Long semanticNs = null;
-        Long optNs = null;
-        Long codegenNs = null;
-
-        List<Token> tokens = List.of();
-        CompilationUnit ast = null;
-        SemanticNode semanticNode = null;
-        SemanticAnalysisResult semanticResult = null;
-        int tokenCount = 0;
-        Integer astCount = null;
-
-        try {
-            long t0 = System.nanoTime();
-            tokens = lexer.tokenize(program.sourceCode(), diagnostics);
-            lexerNs = System.nanoTime() - t0;
-            tokenCount = tokens.size();
-        } catch (CompilerException ex) {
-            long total = System.nanoTime() - compileStart;
-            return new CompileExecutionResult(
-                    false, CompilationStage.LEXICAL_ANALYSIS, null, null, diagnostics.getDiagnostics(),
-                    new TimingMetrics(lexerNs, null, null, null, null, null, null, total, null, null, null),
-                    new StructuralMetrics(program.statementCount(), tokenCount, null, null, null, null, null, null, null),
-                    ex.getMessage());
-        }
-
-        try {
-            long t0 = System.nanoTime();
-            ast = parser.parse(new ListTokenStream(tokens), diagnostics);
-            parserNs = System.nanoTime() - t0;
-            astCount = countAstNodes(ast);
-        } catch (CompilerException ex) {
-            long total = System.nanoTime() - compileStart;
-            return new CompileExecutionResult(
-                    false, CompilationStage.SYNTAX_ANALYSIS, null, null, diagnostics.getDiagnostics(),
-                    new TimingMetrics(lexerNs, parserNs, null, null, null, null, null, total, null, null, null),
-                    new StructuralMetrics(program.statementCount(), tokenCount, null, null, null, null, null, null, null),
-                    ex.getMessage());
-        }
-
-        try {
-            long t0 = System.nanoTime();
-            semanticNode = adapter.adapt(ast);
-            semanticResult = semanticAnalyzer.analyze(semanticNode, diagnostics);
-            semanticNs = System.nanoTime() - t0;
-        } catch (CompilerException ex) {
-            long total = System.nanoTime() - compileStart;
-            return new CompileExecutionResult(
-                    false, CompilationStage.SEMANTIC_ANALYSIS, null, null, diagnostics.getDiagnostics(),
-                    new TimingMetrics(lexerNs, parserNs, semanticNs, null, null, null, null, total, null, null, null),
-                    new StructuralMetrics(program.statementCount(), tokenCount, astCount, null, null, null, null, null, null),
-                    ex.getMessage());
-        }
-
-        if (!semanticResult.success() || diagnostics.hasErrors()) {
-            long total = System.nanoTime() - compileStart;
-            return new CompileExecutionResult(
-                    false, CompilationStage.SEMANTIC_ANALYSIS, null, null, diagnostics.getDiagnostics(),
-                    new TimingMetrics(lexerNs, parserNs, semanticNs, null, null, null, null, total, null, null, null),
-                    new StructuralMetrics(program.statementCount(), tokenCount, astCount, null, null, null, null, null, null),
-                    "Semantic error");
-        }
-
-        try {
-            OptimizationLevel level = config.optimizationLevel();
-            SemanticNode targetProgram = semanticNode;
-            SemanticAnalysisResult targetAnalysis = semanticResult;
-            if (level.isEnabled()) {
-                long optStart = System.nanoTime();
-                SemanticAstOptimizer.OptimizedProgram optimized =
-                        astOptimizer.optimize(semanticNode, semanticResult.typedAst());
-                optNs = System.nanoTime() - optStart;
-                targetProgram = optimized.program();
-                targetAnalysis = new SemanticAnalysisResult(
-                        optimized.typedAst(),
-                        semanticResult.visibleSymbols(),
-                        semanticResult.diagnostics());
-            }
-
-            long cgStart = System.nanoTime();
-            String assembly = assemblyGenerator.generate(
-                    targetProgram, targetAnalysis, X86AssemblyGenerator.OutputMode.DEFAULT, level);
-            codegenNs = System.nanoTime() - cgStart;
-            long compileTotal = System.nanoTime() - compileStart;
-
-            long asmBytes = assembly.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-            int asmInsns = countNasmInstructions(assembly);
-
-            String note = level.isEnabled()
-                    ? "O1 measures SemanticAstOptimizer separately; Codegen includes immediate lowering and PeepholeOptimizer."
-                    : "O0 unoptimized baseline.";
-            return new CompileExecutionResult(
-                    true, null, assembly, null, diagnostics.getDiagnostics(),
-                    new TimingMetrics(lexerNs, parserNs, semanticNs, null, null, optNs, codegenNs, compileTotal, null, null, null, null),
-                    new StructuralMetrics(program.statementCount(), tokenCount, astCount, null, null, null, null, null, asmBytes, asmInsns, null, null),
-                    note);
-        } catch (CompilerException ex) {
-            long compileTotal = System.nanoTime() - compileStart;
-            return new CompileExecutionResult(
-                    false, CompilationStage.CODE_GENERATION, null, null, diagnostics.getDiagnostics(),
-                    new TimingMetrics(lexerNs, parserNs, semanticNs, null, null, optNs, codegenNs, compileTotal, null, null, null),
-                    new StructuralMetrics(program.statementCount(), tokenCount, astCount, null, null, null, null, null, null),
-                    ex.getMessage());
-        }
+        return compileTimed(program, config, config.defaultCachePolicy());
     }
 
-    public static int countAstNodes(AstNode node) {
-        if (node == null) {
+    public CompileExecutionResult compileTimed(
+            GeneratedProgram program,
+            BenchmarkConfigId config,
+            CachePolicy cachePolicy) {
+        CachePolicy effectivePolicy = cachePolicy == null ? CachePolicy.DISABLED : cachePolicy;
+        CompilationRequest request = new CompilationRequest(
+                program.sourceName(),
+                program.sourceCode(),
+                true,
+                X86AssemblyGenerator.TARGET_NAME,
+                config.optimizationLevel(),
+                config.useTacBackend());
+
+        CompilerPipeline pipeline;
+        if (effectivePolicy == CachePolicy.DISABLED) {
+            pipeline = new CompilerPipeline();
+        } else {
+            CompilationCache cache = new CompilationCache();
+            pipeline = new CompilerPipeline(cache);
+            if (effectivePolicy == CachePolicy.HIT) {
+                pipeline.compile(request);
+            }
+        }
+
+        long wallStart = System.nanoTime();
+        CompilationResult result = pipeline.compile(request);
+        long wallTotal = System.nanoTime() - wallStart;
+
+        CompilationMetrics accel = result.accelerationMetrics().orElse(null);
+        CompilerMetrics cm = result.metrics().orElse(null);
+
+        Long lexerNs = accel != null ? toNullableNanos(accel.lexNanos()) : null;
+        Long parserNs = accel != null ? toNullableNanos(accel.parseNanos()) : null;
+        Long semanticNs = accel != null ? toNullableNanos(accel.semanticNanos()) : null;
+        Long tacNs = accel != null ? toNullableNanos(accel.tacGenNanos()) : null;
+        Long graphNs = accel != null ? sumNullableNanos(accel.cfgGenNanos(), accel.depGraphNanos()) : null;
+        Long optNs = accel != null ? sumNullableNanos(accel.semanticOptNanos(), accel.tacOptNanos()) : null;
+        Long codegenNs = accel != null ? toNullableNanos(accel.codegenNanos()) : null;
+        Long compileTotalNs = accel != null && accel.totalNanos() > 0 ? accel.totalNanos() : wallTotal;
+
+        if (accel != null && accel.cacheStatus() == CacheStatus.HIT) {
+            lexerNs = null;
+            parserNs = null;
+            semanticNs = null;
+            tacNs = null;
+            graphNs = null;
+            optNs = null;
+            codegenNs = null;
+        }
+
+        TimingMetrics timings = new TimingMetrics(
+                lexerNs, parserNs, semanticNs, tacNs, graphNs, optNs, codegenNs,
+                compileTotalNs, null, null, null, null);
+
+        Integer tokenCount = result.tokens() != null ? result.tokens().size() : null;
+        Integer astCount = null;
+        Integer tacBefore = cm != null ? cm.tacInstructionCountBeforeOpt()
+                : result.tacProgram().map(t -> t.instructions().size()).orElse(null);
+        Integer tacAfter = cm != null && cm.tacInstructionCountAfterOpt() != null
+                ? cm.tacInstructionCountAfterOpt()
+                : result.optimizedTacProgram().map(t -> t.instructions().size()).orElse(tacBefore);
+        Integer tempCount = cm != null ? cm.temporaryVariableCount() : null;
+        Integer graphNodes = cm != null && cm.cfgNodeCount() != null
+                ? cm.cfgNodeCount()
+                : result.controlFlowGraph().map(g -> g.blocks().size()).orElse(null);
+        Integer graphEdges = cm != null && cm.cfgEdgeCount() != null
+                ? cm.cfgEdgeCount()
+                : result.controlFlowGraph().map(g -> g.edges().size()).orElse(null);
+        String asm = result.assembly().orElse(null);
+        Long asmBytes = asm != null ? (long) asm.getBytes(StandardCharsets.UTF_8).length : null;
+        Integer asmInstrCount = asm != null ? countNasmInstructions(asm) : null;
+
+        StructuralMetrics structural = new StructuralMetrics(
+                program.statementCount(),
+                tokenCount,
+                astCount,
+                tacBefore,
+                tacAfter,
+                tempCount,
+                graphNodes,
+                graphEdges,
+                asmBytes,
+                asmInstrCount,
+                null,
+                null);
+
+        String errorMessage = null;
+        if (!result.success()) {
+            errorMessage = result.diagnostics().stream()
+                    .findFirst()
+                    .map(d -> d.message())
+                    .orElse("Compilation failed");
+        }
+
+        return new CompileExecutionResult(
+                result.success(),
+                result.failedStage().orElse(null),
+                asm,
+                null,
+                result.diagnostics(),
+                timings,
+                structural,
+                errorMessage);
+    }
+
+    private static Long toNullableNanos(long nanos) {
+        return nanos > 0 ? nanos : null;
+    }
+
+    private static Long sumNullableNanos(long a, long b) {
+        long sum = 0;
+        boolean any = false;
+        if (a > 0) {
+            sum += a;
+            any = true;
+        }
+        if (b > 0) {
+            sum += b;
+            any = true;
+        }
+        return any ? sum : null;
+    }
+
+    public static int countNasmInstructions(String asm) {
+        if (asm == null || asm.isBlank()) {
             return 0;
         }
-        int count = 1;
-        if (node instanceof CompilationUnit unit) {
-            for (Statement s : unit.statements()) {
-                count += countAstNodes(s);
+        int count = 0;
+        for (String line : asm.split("\\R")) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty()
+                    && !trimmed.startsWith(";")
+                    && !trimmed.startsWith("section ")
+                    && !trimmed.startsWith("global ")
+                    && !trimmed.startsWith("extern ")
+                    && !trimmed.endsWith(":")) {
+                count++;
             }
-        } else if (node instanceof VariableDeclarationNode decl) {
-            if (decl.initializer().isPresent()) {
-                count += countAstNodes(decl.initializer().get());
-            }
-        } else if (node instanceof AssignmentNode assign) {
-            count += countAstNodes(assign.value());
-        } else if (node instanceof BinaryExpressionNode bin) {
-            count += countAstNodes(bin.left());
-            count += countAstNodes(bin.right());
-        } else if (node instanceof UnaryExpressionNode un) {
-            count += countAstNodes(un.operand());
-        } else if (node instanceof CastExpressionNode cast) {
-            count += countAstNodes(cast.operand());
         }
         return count;
-    }
-
-    public static int countNasmInstructions(String assembly) {
-        if (assembly == null || assembly.isBlank()) {
-            return 0;
-        }
-        int insns = 0;
-        for (String line : assembly.split("\\R")) {
-            int comment = line.indexOf(';');
-            String code = (comment >= 0 ? line.substring(0, comment) : line).trim();
-            if (code.isEmpty() || code.endsWith(":")) {
-                continue;
-            }
-            String lower = code.toLowerCase(java.util.Locale.ROOT);
-            if (lower.startsWith("section ") || lower.startsWith("global ")
-                    || lower.startsWith("extern ") || lower.startsWith("bits ")
-                    || lower.startsWith("default ") || lower.contains(" equ ")
-                    || lower.startsWith("resb ") || lower.startsWith("resw ")
-                    || lower.startsWith("resd ") || lower.startsWith("resq ")) {
-                continue;
-            }
-            if (lower.matches("^[a-z0-9_.$]+:\\s+(db|dw|dd|dq|resb|resw|resd|resq)\\b.*")) {
-                continue;
-            }
-            insns++;
-        }
-        return insns;
     }
 }
