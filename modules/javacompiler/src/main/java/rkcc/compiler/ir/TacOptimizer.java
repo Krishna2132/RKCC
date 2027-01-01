@@ -9,11 +9,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import rkcc.compiler.graph.ControlFlowGraph;
+import rkcc.compiler.graph.ControlFlowGraphBuilder;
+import rkcc.compiler.types.BooleanType;
 import rkcc.compiler.types.FloatingPointType;
 import rkcc.compiler.types.IntegerType;
 import rkcc.compiler.types.NumericConversion;
 import rkcc.compiler.types.NumericType;
 import rkcc.compiler.types.TypeConverter;
+import rkcc.compiler.types.TypeDescriptor;
 
 /**
  * Post-TAC optimizer ({@code -O1}) applying composable, semantics-preserving passes over a
@@ -48,12 +52,14 @@ public final class TacOptimizer {
         Stats stats = new Stats();
 
         List<TacInstruction> current = new ArrayList<>(input.instructions());
-        // Run two fast linear passes so copy/CSE unlocks extra constant folding & dead stores
+        // Run two fast passes so copy/CSE unlocks extra constant folding & dead stores
         for (int round = 0; round < 2; round++) {
             current = foldPropagateAndStrengthen(current, stats);
             current = eliminateCopies(current, stats);
             current = eliminateCommonSubexpressions(current, stats);
-            current = eliminateDeadStores(current, input.rootVariables(), stats);
+            current = eliminateDeadStores(
+                    input.sourceName(), current, input.temporaryCount(),
+                    input.declaredVariables(), input.rootVariables(), stats);
         }
 
         TacProgram optimized = TacProgram.fromInstructions(
@@ -101,7 +107,7 @@ public final class TacOptimizer {
             }
 
             TacOperand dst = insn.destination().get();
-            NumericType resultType = insn.resultType().orElseThrow();
+            TypeDescriptor resultType = insn.resultType().orElseThrow();
             String dstKey = dst.storageKey().orElse(null);
 
             if (op == TacOpcode.ASSIGN) {
@@ -117,23 +123,36 @@ public final class TacOptimizer {
 
             if (op.isUnary()) {
                 TacOperand arg = substituteConstant(insn.operands().get(0), knownConstants, stats);
+                if (op == TacOpcode.LOGICAL_NOT) {
+                    if (arg instanceof TacOperand.ConstantOperand c && c.valueType() == BooleanType.BOOLEAN) {
+                        stats.folded++;
+                        TacOperand.ConstantOperand folded = TacOperand.ConstantOperand.ofBoolean(!c.asBoolean());
+                        if (dstKey != null) knownConstants.put(dstKey, folded);
+                        out.add(TacInstruction.assign(insn.index(), dst, folded, BooleanType.BOOLEAN, insn.metadata()));
+                        continue;
+                    }
+                    if (dstKey != null) knownConstants.remove(dstKey);
+                    out.add(TacInstruction.unary(insn.index(), op, dst, arg, BooleanType.BOOLEAN, insn.metadata()));
+                    continue;
+                }
+                NumericType numericResult = (NumericType) resultType;
                 if (arg instanceof TacOperand.ConstantOperand c) {
-                    TacOperand.ConstantOperand folded = evalUnary(op, c, resultType);
+                    TacOperand.ConstantOperand folded = evalUnary(op, c, numericResult);
                     if (folded != null) {
                         stats.folded++;
                         if (dstKey != null) knownConstants.put(dstKey, folded);
-                        out.add(TacInstruction.assign(insn.index(), dst, folded, resultType, insn.metadata()));
+                        out.add(TacInstruction.assign(insn.index(), dst, folded, numericResult, insn.metadata()));
                         continue;
                     }
                 }
-                if (op == TacOpcode.UNARY_PLUS || (op == TacOpcode.CAST && resultType.equals(arg.type().orElse(null)))) {
+                if (op == TacOpcode.UNARY_PLUS || (op == TacOpcode.CAST && numericResult.equals(arg.type().orElse(null)))) {
                     stats.strengthReduced++;
                     if (dstKey != null) knownConstants.remove(dstKey);
-                    out.add(TacInstruction.assign(insn.index(), dst, arg, resultType, insn.metadata()));
+                    out.add(TacInstruction.assign(insn.index(), dst, arg, numericResult, insn.metadata()));
                     continue;
                 }
                 if (dstKey != null) knownConstants.remove(dstKey);
-                out.add(TacInstruction.unary(insn.index(), op, dst, arg, resultType, insn.metadata()));
+                out.add(TacInstruction.unary(insn.index(), op, dst, arg, numericResult, insn.metadata()));
                 continue;
             }
 
@@ -141,8 +160,26 @@ public final class TacOptimizer {
                 TacOperand left = substituteConstant(insn.operands().get(0), knownConstants, stats);
                 TacOperand right = substituteConstant(insn.operands().get(1), knownConstants, stats);
 
+                if (op.isRelational()) {
+                    if (left instanceof TacOperand.ConstantOperand lc && right instanceof TacOperand.ConstantOperand rc) {
+                        TacOperand.ConstantOperand folded = evalRelational(op, lc, rc);
+                        if (folded != null) {
+                            stats.folded++;
+                            if (dstKey != null) knownConstants.put(dstKey, folded);
+                            out.add(TacInstruction.assign(
+                                    insn.index(), dst, folded, BooleanType.BOOLEAN, insn.metadata()));
+                            continue;
+                        }
+                    }
+                    if (dstKey != null) knownConstants.remove(dstKey);
+                    out.add(TacInstruction.binary(
+                            insn.index(), op, dst, left, right, BooleanType.BOOLEAN, insn.metadata()));
+                    continue;
+                }
+
+                NumericType numericResult = (NumericType) resultType;
                 if (left instanceof TacOperand.ConstantOperand lc && right instanceof TacOperand.ConstantOperand rc) {
-                    TacOperand.ConstantOperand folded = evalBinary(op, lc, rc, resultType);
+                    TacOperand.ConstantOperand folded = evalBinary(op, lc, rc, numericResult);
                     if (folded != null) {
                         stats.folded++;
                         if (dstKey != null) knownConstants.put(dstKey, folded);
@@ -152,13 +189,13 @@ public final class TacOptimizer {
                                 false,
                                 insn.metadata().synthetic(),
                                 insn.metadata().attributes());
-                        out.add(TacInstruction.assign(insn.index(), dst, folded, resultType, clearTrap));
+                        out.add(TacInstruction.assign(insn.index(), dst, folded, numericResult, clearTrap));
                         continue;
                     }
                 }
 
                 TacInstruction simplified = tryAlgebraicOrStrengthReduce(
-                        insn, op, dst, left, right, resultType, stats);
+                        insn, op, dst, left, right, numericResult, stats);
                 if (simplified != null) {
                     if (simplified.opcode() == TacOpcode.ASSIGN
                             && simplified.operands().get(0) instanceof TacOperand.ConstantOperand c
@@ -172,7 +209,7 @@ public final class TacOptimizer {
                 }
 
                 if (dstKey != null) knownConstants.remove(dstKey);
-                boolean mayTrap = resultType.isIntegral()
+                boolean mayTrap = numericResult.isIntegral()
                         && (op == TacOpcode.DIV || op == TacOpcode.MOD)
                         && !(right instanceof TacOperand.ConstantOperand rc && rc.intValue().signum() != 0);
                 TacMetadata meta = new TacMetadata(
@@ -181,7 +218,7 @@ public final class TacOptimizer {
                         mayTrap,
                         insn.metadata().synthetic(),
                         insn.metadata().attributes());
-                out.add(TacInstruction.binary(insn.index(), op, dst, left, right, resultType, meta));
+                out.add(TacInstruction.binary(insn.index(), op, dst, left, right, numericResult, meta));
                 continue;
             }
 
@@ -197,7 +234,7 @@ public final class TacOptimizer {
             return op;
         }
         TacOperand.ConstantOperand c = knownConstants.get(op.storageKey().get());
-        if (c != null && c.numericType().equals(op.type().orElse(null))) {
+        if (c != null && c.valueType().equals(op.type().orElse(null))) {
             stats.propagated++;
             return c;
         }
@@ -531,9 +568,10 @@ public final class TacOptimizer {
             }
 
             TacOperand dst = insn.destination().get();
-            NumericType resultType = insn.resultType().orElseThrow();
+            TypeDescriptor resultType = insn.resultType().orElseThrow();
             String dstKey = dst.storageKey().orElse(null);
 
+            // Exclude relational/boolean ops only when unsafe? Relational/unary pure ops are safe intra-block CSE!
             if ((op.isBinary() || op.isUnary()) && !insn.metadata().mayTrap()) {
                 ExprKey key = buildExprKey(op, insn.operands(), resultType);
                 TacOperand existing = availableExprs.get(key);
@@ -572,7 +610,7 @@ public final class TacOptimizer {
         return out;
     }
 
-    private static ExprKey buildExprKey(TacOpcode op, List<TacOperand> operands, NumericType resultType) {
+    private static ExprKey buildExprKey(TacOpcode op, List<TacOperand> operands, TypeDescriptor resultType) {
         if (op.isCommutative() && operands.size() == 2) {
             TacOperand a = operands.get(0);
             TacOperand b = operands.get(1);
@@ -597,35 +635,135 @@ public final class TacOptimizer {
     }
 
     // -------------------------------------------------------------------------
-    // Pass 4: Dead Code & Dead Store Elimination
+    // Pass 4: Dead Code & Dead Store Elimination (CFG backward liveness)
     // -------------------------------------------------------------------------
 
     private List<TacInstruction> eliminateDeadStores(
-            List<TacInstruction> insns, List<String> rootVariables, Stats stats) {
-        Set<String> liveKeys = new HashSet<>();
+            String sourceName,
+            List<TacInstruction> insns,
+            int tempCount,
+            List<String> declaredVariables,
+            List<String> rootVariables,
+            Stats stats) {
+        Set<String> exitLive = new HashSet<>();
         for (String rootVar : rootVariables) {
-            liveKeys.add("var:" + rootVar);
+            exitLive.add("var:" + rootVar);
         }
-        // If there are jumps/labels, keep all variables conservative around control flow
-        boolean hasControlFlow = insns.stream().anyMatch(i -> i.opcode().isControlFlow());
 
-        List<TacInstruction> keptReversed = new ArrayList<>(insns.size());
-        for (int i = insns.size() - 1; i >= 0; i--) {
-            TacInstruction insn = insns.get(i);
-            TacOpcode op = insn.opcode();
-            if (op.isControlFlow()) {
-                if (hasControlFlow) {
-                    for (String rootVar : rootVariables) {
-                        liveKeys.add("var:" + rootVar);
+        boolean hasControlFlow = insns.stream().anyMatch(i -> i.opcode().isControlFlow());
+        if (!hasControlFlow) {
+            return eliminateDeadStoresStraightLine(insns, exitLive, stats);
+        }
+
+        TacProgram program = TacProgram.fromInstructions(
+                sourceName, insns, tempCount, declaredVariables, rootVariables);
+        ControlFlowGraph cfg = new ControlFlowGraphBuilder().build(program);
+        Map<String, List<String>> successorsByBlock = new HashMap<>();
+        for (ControlFlowGraph.BlockNode node : cfg.blocks()) {
+            successorsByBlock.put(node.id(), node.successors());
+        }
+
+        List<TacBasicBlock> blocks = program.basicBlocks();
+        Map<String, Set<String>> inLive = new HashMap<>();
+        Map<String, Set<String>> outLive = new HashMap<>();
+        for (TacBasicBlock block : blocks) {
+            inLive.put(block.id(), new HashSet<>());
+            outLive.put(block.id(), new HashSet<>());
+        }
+
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int b = blocks.size() - 1; b >= 0; b--) {
+                TacBasicBlock block = blocks.get(b);
+                Set<String> newOut = new HashSet<>();
+                for (String succId : successorsByBlock.getOrDefault(block.id(), List.of())) {
+                    if (ControlFlowGraphBuilder.EXIT_ID.equals(succId)) {
+                        newOut.addAll(exitLive);
+                    } else {
+                        Set<String> succIn = inLive.get(succId);
+                        if (succIn != null) {
+                            newOut.addAll(succIn);
+                        }
+                    }
+                }
+                Set<String> newIn = new HashSet<>(newOut);
+                List<TacInstruction> blockInsns = block.instructions();
+                for (int i = blockInsns.size() - 1; i >= 0; i--) {
+                    TacInstruction insn = blockInsns.get(i);
+                    if (insn.opcode() == TacOpcode.NOP) {
+                        continue;
+                    }
+                    if (insn.destination().isPresent()) {
+                        String dstKey = insn.destination().get().storageKey().orElse(null);
+                        boolean isLive = dstKey == null || newIn.contains(dstKey);
+                        if (!isLive && !insn.metadata().mayTrap()) {
+                            continue;
+                        }
+                        if (dstKey != null) {
+                            newIn.remove(dstKey);
+                        }
+                    }
+                    for (TacOperand operand : insn.operands()) {
+                        operand.storageKey().ifPresent(newIn::add);
+                    }
+                }
+                if (!newOut.equals(outLive.get(block.id())) || !newIn.equals(inLive.get(block.id()))) {
+                    outLive.put(block.id(), newOut);
+                    inLive.put(block.id(), newIn);
+                    changed = true;
+                }
+            }
+        }
+
+        List<TacInstruction> result = new ArrayList<>(insns.size());
+        for (TacBasicBlock block : blocks) {
+            Set<String> live = new HashSet<>(outLive.get(block.id()));
+            List<TacInstruction> blockInsns = block.instructions();
+            List<TacInstruction> keptBlockReversed = new ArrayList<>(blockInsns.size());
+            for (int i = blockInsns.size() - 1; i >= 0; i--) {
+                TacInstruction insn = blockInsns.get(i);
+                TacOpcode op = insn.opcode();
+                if (op.isControlFlow()) {
+                    for (TacOperand operand : insn.operands()) {
+                        operand.storageKey().ifPresent(live::add);
+                    }
+                    keptBlockReversed.add(insn);
+                    continue;
+                }
+                if (op == TacOpcode.NOP) {
+                    stats.deadEliminated++;
+                    continue;
+                }
+                if (insn.destination().isPresent()) {
+                    String dstKey = insn.destination().get().storageKey().orElse(null);
+                    boolean isLive = dstKey == null || live.contains(dstKey);
+                    if (!isLive && !insn.metadata().mayTrap()) {
+                        stats.deadEliminated++;
+                        continue;
+                    }
+                    if (dstKey != null) {
+                        live.remove(dstKey);
                     }
                 }
                 for (TacOperand operand : insn.operands()) {
-                    operand.storageKey().ifPresent(liveKeys::add);
+                    operand.storageKey().ifPresent(live::add);
                 }
-                keptReversed.add(insn);
-                continue;
+                keptBlockReversed.add(insn);
             }
-            if (op == TacOpcode.NOP) {
+            Collections.reverse(keptBlockReversed);
+            result.addAll(keptBlockReversed);
+        }
+        return result;
+    }
+
+    private List<TacInstruction> eliminateDeadStoresStraightLine(
+            List<TacInstruction> insns, Set<String> rootLive, Stats stats) {
+        Set<String> liveKeys = new HashSet<>(rootLive);
+        List<TacInstruction> keptReversed = new ArrayList<>(insns.size());
+        for (int i = insns.size() - 1; i >= 0; i--) {
+            TacInstruction insn = insns.get(i);
+            if (insn.opcode() == TacOpcode.NOP) {
                 stats.deadEliminated++;
                 continue;
             }
@@ -742,6 +880,66 @@ public final class TacOptimizer {
         return TacOperand.ConstantOperand.ofIntegral(intType, converter.explicitCast(res, intType));
     }
 
+    private TacOperand.ConstantOperand evalRelational(
+            TacOpcode op,
+            TacOperand.ConstantOperand left,
+            TacOperand.ConstantOperand right) {
+        if (!left.valueType().equals(right.valueType())) {
+            return null;
+        }
+        if (left.valueType() == BooleanType.BOOLEAN) {
+            boolean l = left.asBoolean();
+            boolean r = right.asBoolean();
+            return switch (op) {
+                case EQ -> TacOperand.ConstantOperand.ofBoolean(l == r);
+                case NE -> TacOperand.ConstantOperand.ofBoolean(l != r);
+                default -> null;
+            };
+        }
+        NumericType type = left.numericType();
+        if (type == FloatingPointType.FLOAT) {
+            float l = left.asFloat();
+            float r = right.asFloat();
+            boolean res = switch (op) {
+                case EQ -> l == r;
+                case NE -> l != r;
+                case LT -> l < r;
+                case LE -> l <= r;
+                case GT -> l > r;
+                case GE -> l >= r;
+                default -> throw new IllegalStateException("Unexpected relational op: " + op);
+            };
+            return TacOperand.ConstantOperand.ofBoolean(res);
+        }
+        if (type == FloatingPointType.DOUBLE) {
+            double l = left.asDouble();
+            double r = right.asDouble();
+            boolean res = switch (op) {
+                case EQ -> l == r;
+                case NE -> l != r;
+                case LT -> l < r;
+                case LE -> l <= r;
+                case GT -> l > r;
+                case GE -> l >= r;
+                default -> throw new IllegalStateException("Unexpected relational op: " + op);
+            };
+            return TacOperand.ConstantOperand.ofBoolean(res);
+        }
+        int cmp = type == IntegerType.LONG
+                ? Long.compare(left.intValue().longValue(), right.intValue().longValue())
+                : Integer.compare(left.intValue().intValue(), right.intValue().intValue());
+        boolean res = switch (op) {
+            case EQ -> cmp == 0;
+            case NE -> cmp != 0;
+            case LT -> cmp < 0;
+            case LE -> cmp <= 0;
+            case GT -> cmp > 0;
+            case GE -> cmp >= 0;
+            default -> throw new IllegalStateException("Unexpected relational op: " + op);
+        };
+        return TacOperand.ConstantOperand.ofBoolean(res);
+    }
+
     private static int shiftDist(BigInteger dist, IntegerType type) {
         return dist.intValue() & (type == IntegerType.LONG ? 0x3f : 0x1f);
     }
@@ -760,7 +958,7 @@ public final class TacOptimizer {
                 && c.floatValue() == -1.0d;
     }
 
-    private record ExprKey(TacOpcode op, TacOperand left, TacOperand right, NumericType resultType) { }
+    private record ExprKey(TacOpcode op, TacOperand left, TacOperand right, TypeDescriptor resultType) { }
 
     private static final class Stats {
         int folded;

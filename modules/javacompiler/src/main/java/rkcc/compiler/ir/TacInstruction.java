@@ -3,7 +3,7 @@ package rkcc.compiler.ir;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import rkcc.compiler.types.NumericType;
+import rkcc.compiler.types.TypeDescriptor;
 
 /**
  * Immutable Three-Address Code (TAC) instruction with explicit destination, operands,
@@ -14,7 +14,7 @@ public record TacInstruction(
         TacOpcode opcode,
         Optional<TacOperand> destination,
         List<TacOperand> operands,
-        Optional<NumericType> resultType,
+        Optional<TypeDescriptor> resultType,
         TacMetadata metadata) {
 
     public TacInstruction {
@@ -29,7 +29,7 @@ public record TacInstruction(
     }
 
     public static TacInstruction assign(
-            int index, TacOperand dst, TacOperand src, NumericType resultType, TacMetadata metadata) {
+            int index, TacOperand dst, TacOperand src, TypeDescriptor resultType, TacMetadata metadata) {
         return new TacInstruction(
                 index, TacOpcode.ASSIGN, Optional.of(dst), List.of(src), Optional.of(resultType), metadata);
     }
@@ -40,7 +40,7 @@ public record TacInstruction(
             TacOperand dst,
             TacOperand left,
             TacOperand right,
-            NumericType resultType,
+            TypeDescriptor resultType,
             TacMetadata metadata) {
         return new TacInstruction(
                 index, opcode, Optional.of(dst), List.of(left, right), Optional.of(resultType), metadata);
@@ -51,7 +51,7 @@ public record TacInstruction(
             TacOpcode opcode,
             TacOperand dst,
             TacOperand operand,
-            NumericType resultType,
+            TypeDescriptor resultType,
             TacMetadata metadata) {
         return new TacInstruction(
                 index, opcode, Optional.of(dst), List.of(operand), Optional.of(resultType), metadata);

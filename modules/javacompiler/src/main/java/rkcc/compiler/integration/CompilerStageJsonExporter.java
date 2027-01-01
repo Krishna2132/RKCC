@@ -593,7 +593,7 @@ public final class CompilerStageJsonExporter {
     private void appendCapabilities(StringBuilder out) {
         indent(out, 1).append("\"capabilities\": {\n");
         appendField(out, 2, "methodsSupported", "false", false);
-        appendField(out, 2, "controlFlowBranchesSupported", "false", false);
+        appendField(out, 2, "controlFlowBranchesSupported", "true", false);
         appendField(out, 2, "tacCodegenAvailable", "true", true);
         indent(out, 1).append("}\n");
     }

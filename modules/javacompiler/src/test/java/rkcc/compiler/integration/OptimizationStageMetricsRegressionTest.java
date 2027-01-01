@@ -84,19 +84,30 @@ final class OptimizationStageMetricsRegressionTest {
         assertEquals(amTac1.tacOptNanos(), cmTac1.optimizationTimeNanos());
         assertEquals(amTac1.codegenNanos(), cmTac1.assemblyGenerationTimeNanos());
 
-        // 4. Control-flow DEFAULT_O1: AST optimizer stage executes while TAC/CFG/DepGraph stay null
+        // 4. Control-flow DEFAULT_O1 & TAC_O1: full TAC, CFG, DepGraph, and optimizer metrics are reported accurately
         CompilationResult cf1 = pipeline.compile(new CompilationRequest(
                 "cf.java", CONTROL_FLOW_SRC, true, X86AssemblyGenerator.TARGET_NAME, OptimizationLevel.STANDARD, false));
         assertTrue(cf1.success());
         CompilerMetrics cmCf1 = cf1.metrics().orElseThrow();
         CompilationMetrics amCf1 = cf1.accelerationMetrics().orElseThrow();
-        assertNull(cmCf1.tacGenerationTimeNanos());
-        assertNull(cmCf1.dependencyGraphTimeNanos());
-        assertNull(cmCf1.cfgGenerationTimeNanos());
+        assertNotNull(cmCf1.tacGenerationTimeNanos());
+        assertNotNull(cmCf1.dependencyGraphTimeNanos());
+        assertNotNull(cmCf1.cfgGenerationTimeNanos());
         assertNotNull(cmCf1.optimizationTimeNanos(),
-                "RKCC-BUG-002: control-flow DEFAULT_O1 must report semantic AST optimization stage duration");
-        assertEquals(amCf1.semanticOptNanos(), cmCf1.optimizationTimeNanos());
+                "RKCC-BUG-002: control-flow DEFAULT_O1 must report optimization stage duration");
+        assertEquals(amCf1.tacOptNanos() + amCf1.semanticOptNanos(), cmCf1.optimizationTimeNanos());
         assertEquals(amCf1.codegenNanos(), cmCf1.assemblyGenerationTimeNanos());
+
+        CompilationResult cfTac1 = pipeline.compile(new CompilationRequest(
+                "cf.java", CONTROL_FLOW_SRC, true, X86AssemblyGenerator.TARGET_NAME, OptimizationLevel.STANDARD, true));
+        assertTrue(cfTac1.success());
+        CompilerMetrics cmCfTac1 = cfTac1.metrics().orElseThrow();
+        CompilationMetrics amCfTac1 = cfTac1.accelerationMetrics().orElseThrow();
+        assertNotNull(cmCfTac1.tacGenerationTimeNanos());
+        assertNotNull(cmCfTac1.cfgGenerationTimeNanos());
+        assertEquals(CompilationMetrics.NOT_MEASURED, amCfTac1.semanticOptNanos());
+        assertEquals(amCfTac1.tacOptNanos(), cmCfTac1.optimizationTimeNanos());
+        assertEquals(amCfTac1.codegenNanos(), cmCfTac1.assemblyGenerationTimeNanos());
 
         // 5. Cache HIT: must not report compilation stages as executed, while preserving original total & lookup durations
         CompilationResult cf1Hit = pipeline.compile(new CompilationRequest(

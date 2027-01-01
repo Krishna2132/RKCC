@@ -260,7 +260,7 @@ class FourWayDifferentialFrameworkTest {
             }
         }
 
-        // Control-flow compiled under Default must never satisfy an explicit TAC request from cache
+        // Control-flow programs must compile across all 4 configs while maintaining strict backend/opt isolation
         String cfSrc = "boolean ok = true;\nif (ok) { ok = false; }\n";
         CompilationResult defRes = cachedPipeline.compile(
                 CompilerConfiguration.DEFAULT_O0.toCompilationRequest("CfCache.java", cfSrc));
@@ -269,16 +269,23 @@ class FourWayDifferentialFrameworkTest {
 
         CompilationResult tacRes = cachedPipeline.compile(
                 CompilerConfiguration.TAC_O0.toCompilationRequest("CfCache.java", cfSrc));
-        assertFalse(tacRes.success());
+        assertTrue(tacRes.success());
+        assertTrue(tacRes.tacProgram().isPresent());
+        assertTrue(tacRes.controlFlowGraph().isPresent());
         assertEquals(CacheStatus.MISS, tacRes.accelerationMetrics().orElseThrow().cacheStatus());
-        assertEquals(CompilationStage.IR_GENERATION, tacRes.failedStage().orElseThrow());
-        assertEquals(DiagnosticCode.GEN_UNSUPPORTED_OPERATION, tacRes.diagnostics().get(0).code());
+        assertNotEquals(defRes.assembly().orElseThrow(), tacRes.assembly().orElseThrow());
+
+        CompilationResult tacO1Res = cachedPipeline.compile(
+                CompilerConfiguration.TAC_O1.toCompilationRequest("CfCache.java", cfSrc));
+        assertTrue(tacO1Res.success());
+        assertTrue(tacO1Res.optimizedTacProgram().isPresent());
+        assertEquals(CacheStatus.MISS, tacO1Res.accelerationMetrics().orElseThrow().cacheStatus());
 
         CompilationResult tacHit = cachedPipeline.compile(
                 CompilerConfiguration.TAC_O0.toCompilationRequest("CfCache.java", cfSrc));
-        assertFalse(tacHit.success());
+        assertTrue(tacHit.success());
         assertEquals(CacheStatus.HIT, tacHit.accelerationMetrics().orElseThrow().cacheStatus());
-        assertEquals(tacRes.diagnostics(), tacHit.diagnostics());
+        assertEquals(tacRes.assembly().orElseThrow(), tacHit.assembly().orElseThrow());
     }
 
     private static List<DifferentialTestCase> coreSmokeCases() {

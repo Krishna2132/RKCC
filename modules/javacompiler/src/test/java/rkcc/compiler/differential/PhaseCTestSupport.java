@@ -79,7 +79,6 @@ public final class PhaseCTestSupport {
         }
 
         recordTrackerRow(category, result, canExecuteNative);
-        recordTrackerRow(category, result, canExecuteNative);
         return result;
     }
 

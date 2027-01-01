@@ -57,7 +57,7 @@ public final class TacFormatter {
             case CAST -> insn.destination().orElseThrow().format()
                     + " = (" + insn.resultType().orElseThrow().typeName() + ") "
                     + insn.operands().get(0).format();
-            case NEG, UNARY_PLUS, BIT_NOT -> insn.destination().orElseThrow().format()
+            case NEG, UNARY_PLUS, BIT_NOT, LOGICAL_NOT -> insn.destination().orElseThrow().format()
                     + " = " + symbolFor(op) + insn.operands().get(0).format()
                     + " : " + insn.resultType().orElseThrow().typeName();
             default -> insn.destination().orElseThrow().format()
@@ -83,6 +83,13 @@ public final class TacFormatter {
             case USHR -> ">>>";
             case UNARY_PLUS -> "+";
             case BIT_NOT -> "~";
+            case LOGICAL_NOT -> "!";
+            case EQ -> "==";
+            case NE -> "!=";
+            case LT -> "<";
+            case LE -> "<=";
+            case GT -> ">";
+            case GE -> ">=";
             default -> opcode.name().toLowerCase();
         };
     }

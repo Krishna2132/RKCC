@@ -1,7 +1,9 @@
 package rkcc.compiler.ir;
 
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -13,6 +15,7 @@ import rkcc.compiler.diagnostics.SourceLocation;
 import rkcc.compiler.semantic.SemanticAnalysisResult;
 import rkcc.compiler.semantic.SemanticNode;
 import rkcc.compiler.semantic.TypedAst;
+import rkcc.compiler.types.BooleanType;
 import rkcc.compiler.types.FloatingPointLiteralParser;
 import rkcc.compiler.types.FloatingPointType;
 import rkcc.compiler.types.IntegerPromotion;
@@ -49,7 +52,7 @@ public final class AstToTacGenerator {
             return false;
         }
         return switch (node.kind()) {
-            case PROGRAM, BLOCK, EXPRESSION_STATEMENT -> {
+            case PROGRAM, BLOCK, EXPRESSION_STATEMENT, IF_STATEMENT, WHILE_STATEMENT, FOR_STATEMENT -> {
                 for (SemanticNode child : node.children()) {
                     if (!supports(child)) {
                         yield false;
@@ -57,8 +60,10 @@ public final class AstToTacGenerator {
                 }
                 yield true;
             }
+            case BREAK_STATEMENT, CONTINUE_STATEMENT, EMPTY -> true;
             case VARIABLE_DECLARATION -> {
-                if (NumericTypePromotion.resolve(node.typeName()).isEmpty()) {
+                if (!BooleanType.BOOLEAN.typeName().equals(node.typeName())
+                        && NumericTypePromotion.resolve(node.typeName()).isEmpty()) {
                     yield false;
                 }
                 for (SemanticNode child : node.children()) {
@@ -69,10 +74,11 @@ public final class AstToTacGenerator {
                 yield true;
             }
             case ASSIGNMENT -> node.children().size() == 1 && supports(node.child(0));
-            case INTEGER_LITERAL, CHARACTER_LITERAL, FLOATING_LITERAL, IDENTIFIER -> true;
+            case INTEGER_LITERAL, CHARACTER_LITERAL, FLOATING_LITERAL, BOOLEAN_LITERAL,
+                 IDENTIFIER, UPDATE_EXPRESSION -> true;
             case UNARY_EXPRESSION -> {
                 String op = node.operator();
-                yield ("+".equals(op) || "-".equals(op) || "~".equals(op))
+                yield ("+".equals(op) || "-".equals(op) || "~".equals(op) || "!".equals(op))
                         && node.children().size() == 1
                         && supports(node.child(0));
             }
@@ -81,7 +87,10 @@ public final class AstToTacGenerator {
                 boolean opSupported = "+".equals(op) || "-".equals(op) || "*".equals(op)
                         || "/".equals(op) || "%".equals(op) || "&".equals(op)
                         || "|".equals(op) || "^".equals(op) || "<<".equals(op)
-                        || ">>".equals(op) || ">>>".equals(op);
+                        || ">>".equals(op) || ">>>".equals(op)
+                        || "==".equals(op) || "!=".equals(op) || "<".equals(op)
+                        || "<=".equals(op) || ">".equals(op) || ">=".equals(op)
+                        || "&&".equals(op) || "||".equals(op);
                 yield opSupported
                         && node.children().size() == 2
                         && supports(node.child(0))
@@ -118,6 +127,7 @@ public final class AstToTacGenerator {
 
     private void lowerStatement(SemanticNode node, Session session, boolean isRootScope) {
         switch (node.kind()) {
+            case EMPTY -> { }
             case PROGRAM -> {
                 for (SemanticNode child : node.children()) {
                     lowerStatement(child, session, isRootScope);
@@ -133,6 +143,29 @@ public final class AstToTacGenerator {
                     session.exitScope();
                 }
             }
+            case IF_STATEMENT -> lowerIfStatement(node, session);
+            case WHILE_STATEMENT -> lowerWhileStatement(node, session);
+            case FOR_STATEMENT -> lowerForStatement(node, session);
+            case BREAK_STATEMENT -> {
+                Session.LoopLabels labels = session.loopStack.peek();
+                if (labels == null) {
+                    throw new IllegalStateException("break statement is only valid inside a loop");
+                }
+                session.emit(TacInstruction.jump(
+                        session.nextIndex(),
+                        labels.breakLabel(),
+                        TacMetadata.of(locationOf(node), "B0", false)));
+            }
+            case CONTINUE_STATEMENT -> {
+                Session.LoopLabels labels = session.loopStack.peek();
+                if (labels == null) {
+                    throw new IllegalStateException("continue statement is only valid inside a loop");
+                }
+                session.emit(TacInstruction.jump(
+                        session.nextIndex(),
+                        labels.continueLabel(),
+                        TacMetadata.of(locationOf(node), "B0", false)));
+            }
             case VARIABLE_DECLARATION -> lowerDeclaration(node, session, isRootScope);
             case ASSIGNMENT -> lowerAssignment(node, session);
             case EXPRESSION_STATEMENT -> lowerExpression(node.child(0), session);
@@ -140,8 +173,92 @@ public final class AstToTacGenerator {
         }
     }
 
+    private void lowerIfStatement(SemanticNode node, Session session) {
+        SourceLocation loc = locationOf(node);
+        TacOperand cond = lowerExpression(node.child(0), session);
+        if (node.children().size() == 2) {
+            String endLabel = session.newLabel("if_end");
+            session.emit(TacInstruction.branch(
+                    session.nextIndex(), false, cond, endLabel, TacMetadata.of(loc, "B0", false)));
+            lowerStatement(node.child(1), session, false);
+            session.emit(TacInstruction.label(
+                    session.nextIndex(), endLabel, TacMetadata.synthetic(loc, "B0", false)));
+            return;
+        }
+        String elseLabel = session.newLabel("if_else");
+        String endLabel = session.newLabel("if_end");
+        session.emit(TacInstruction.branch(
+                session.nextIndex(), false, cond, elseLabel, TacMetadata.of(loc, "B0", false)));
+        lowerStatement(node.child(1), session, false);
+        session.emit(TacInstruction.jump(
+                session.nextIndex(), endLabel, TacMetadata.synthetic(loc, "B0", false)));
+        session.emit(TacInstruction.label(
+                session.nextIndex(), elseLabel, TacMetadata.synthetic(loc, "B0", false)));
+        lowerStatement(node.child(2), session, false);
+        session.emit(TacInstruction.label(
+                session.nextIndex(), endLabel, TacMetadata.synthetic(loc, "B0", false)));
+    }
+
+    private void lowerWhileStatement(SemanticNode node, Session session) {
+        SourceLocation loc = locationOf(node);
+        String condLabel = session.newLabel("while_cond");
+        String endLabel = session.newLabel("while_end");
+        session.emit(TacInstruction.label(
+                session.nextIndex(), condLabel, TacMetadata.of(loc, "B0", false)));
+        TacOperand cond = lowerExpression(node.child(0), session);
+        session.emit(TacInstruction.branch(
+                session.nextIndex(), false, cond, endLabel, TacMetadata.of(loc, "B0", false)));
+        session.loopStack.push(new Session.LoopLabels(condLabel, endLabel));
+        try {
+            lowerStatement(node.child(1), session, false);
+        } finally {
+            session.loopStack.pop();
+        }
+        session.emit(TacInstruction.jump(
+                session.nextIndex(), condLabel, TacMetadata.synthetic(loc, "B0", false)));
+        session.emit(TacInstruction.label(
+                session.nextIndex(), endLabel, TacMetadata.synthetic(loc, "B0", false)));
+    }
+
+    private void lowerForStatement(SemanticNode node, Session session) {
+        SourceLocation loc = locationOf(node);
+        session.enterScope();
+        try {
+            if (node.child(0).kind() != SemanticNode.Kind.EMPTY) {
+                lowerStatement(node.child(0), session, false);
+            }
+            String condLabel = session.newLabel("for_cond");
+            String updateLabel = session.newLabel("for_update");
+            String endLabel = session.newLabel("for_end");
+            session.emit(TacInstruction.label(
+                    session.nextIndex(), condLabel, TacMetadata.of(loc, "B0", false)));
+            if (node.child(1).kind() != SemanticNode.Kind.EMPTY) {
+                TacOperand cond = lowerExpression(node.child(1), session);
+                session.emit(TacInstruction.branch(
+                        session.nextIndex(), false, cond, endLabel, TacMetadata.of(loc, "B0", false)));
+            }
+            session.loopStack.push(new Session.LoopLabels(updateLabel, endLabel));
+            try {
+                lowerStatement(node.child(3), session, false);
+            } finally {
+                session.loopStack.pop();
+            }
+            session.emit(TacInstruction.label(
+                    session.nextIndex(), updateLabel, TacMetadata.synthetic(loc, "B0", false)));
+            if (node.child(2).kind() != SemanticNode.Kind.EMPTY) {
+                lowerStatement(node.child(2), session, false);
+            }
+            session.emit(TacInstruction.jump(
+                    session.nextIndex(), condLabel, TacMetadata.synthetic(loc, "B0", false)));
+            session.emit(TacInstruction.label(
+                    session.nextIndex(), endLabel, TacMetadata.synthetic(loc, "B0", false)));
+        } finally {
+            session.exitScope();
+        }
+    }
+
     private void lowerDeclaration(SemanticNode node, Session session, boolean isRootScope) {
-        NumericType declaredType = resolveDeclaredType(node);
+        TypeDescriptor declaredType = resolveDeclaredType(node);
         TacOperand.VariableOperand varOp = session.declare(node.name(), declaredType, isRootScope);
         if (!node.children().isEmpty()) {
             SemanticNode initNode = node.child(0);
@@ -160,12 +277,12 @@ public final class AstToTacGenerator {
         TacOperand.VariableOperand target = session.lookup(node.name());
         SemanticNode rhsNode = node.child(0);
         TacOperand rhs = lowerExpression(rhsNode, session);
-        TacOperand converted = convertIfNeeded(rhs, target.numericType(), locationOf(rhsNode), session);
+        TacOperand converted = convertIfNeeded(rhs, target.valueType(), locationOf(rhsNode), session);
         session.emit(TacInstruction.assign(
                 session.nextIndex(),
                 target,
                 converted,
-                target.numericType(),
+                target.valueType(),
                 TacMetadata.of(locationOf(node), "B0", false)));
     }
 
@@ -174,12 +291,55 @@ public final class AstToTacGenerator {
             case INTEGER_LITERAL -> lowerIntegerLiteral(node, session);
             case CHARACTER_LITERAL -> lowerCharLiteral(node, session);
             case FLOATING_LITERAL -> lowerFloatingLiteral(node, session);
+            case BOOLEAN_LITERAL -> lowerBooleanLiteral(node);
             case IDENTIFIER -> session.lookup(node.name());
             case UNARY_EXPRESSION -> lowerUnary(node, session);
+            case UPDATE_EXPRESSION -> lowerUpdate(node, session);
             case BINARY_EXPRESSION -> lowerBinary(node, session);
             case CAST_EXPRESSION -> lowerCast(node, session);
             default -> throw new IllegalArgumentException("Unsupported expression kind for TAC: " + node.kind());
         };
+    }
+
+    private TacOperand lowerBooleanLiteral(SemanticNode node) {
+        return TacOperand.ConstantOperand.ofBoolean("true".equals(node.literal()));
+    }
+
+    private TacOperand lowerUpdate(SemanticNode node, Session session) {
+        TacOperand.VariableOperand target = session.lookup(node.name());
+        IntegerType varType = target.numericType() instanceof IntegerType intType
+                ? intType
+                : null;
+        if (varType == null) {
+            throw new IllegalArgumentException("Increment/decrement requires integral variable: " + node.name());
+        }
+        SourceLocation loc = locationOf(node);
+        boolean prefix = !"false".equals(node.literal());
+        TacOpcode stepOp = "++".equals(node.operator()) ? TacOpcode.ADD : TacOpcode.SUB;
+
+        TacOperand.TempOperand oldTemp = session.newTemp(varType);
+        session.emit(TacInstruction.assign(
+                session.nextIndex(), oldTemp, target, varType, TacMetadata.of(loc, "B0", false)));
+
+        TacOperand.TempOperand newTemp;
+        if (varType == IntegerType.INT || varType == IntegerType.LONG) {
+            TacOperand one = TacOperand.ConstantOperand.ofIntegral(varType, BigInteger.ONE);
+            newTemp = session.newTemp(varType);
+            session.emit(TacInstruction.binary(
+                    session.nextIndex(), stepOp, newTemp, oldTemp, one, varType, TacMetadata.of(loc, "B0", false)));
+        } else {
+            TacOperand promotedOld = convertIfNeeded(oldTemp, IntegerType.INT, loc, session);
+            TacOperand one = TacOperand.ConstantOperand.ofIntegral(IntegerType.INT, BigInteger.ONE);
+            TacOperand.TempOperand wideNew = session.newTemp(IntegerType.INT);
+            session.emit(TacInstruction.binary(
+                    session.nextIndex(), stepOp, wideNew, promotedOld, one, IntegerType.INT,
+                    TacMetadata.of(loc, "B0", false)));
+            newTemp = (TacOperand.TempOperand) convertIfNeeded(wideNew, varType, loc, session);
+        }
+
+        session.emit(TacInstruction.assign(
+                session.nextIndex(), target, newTemp, varType, TacMetadata.of(loc, "B0", false)));
+        return prefix ? newTemp : oldTemp;
     }
 
     private TacOperand lowerIntegerLiteral(SemanticNode node, Session session) {
@@ -220,8 +380,21 @@ public final class AstToTacGenerator {
             }
         }
 
+        if ("!".equals(op)) {
+            TacOperand operand = lowerExpression(node.child(0), session);
+            TacOperand.TempOperand dst = session.newTemp(BooleanType.BOOLEAN);
+            session.emit(TacInstruction.unary(
+                    session.nextIndex(),
+                    TacOpcode.LOGICAL_NOT,
+                    dst,
+                    operand,
+                    BooleanType.BOOLEAN,
+                    TacMetadata.of(locationOf(node), "B0", false)));
+            return dst;
+        }
+
         TacOperand operand = lowerExpression(node.child(0), session);
-        NumericType opType = operand.type().orElseThrow();
+        NumericType opType = (NumericType) operand.type().orElseThrow();
         NumericType resultType = NumericTypePromotion.unary(opType);
         TacOperand promoted = convertIfNeeded(operand, resultType, locationOf(node.child(0)), session);
 
@@ -245,12 +418,72 @@ public final class AstToTacGenerator {
 
     private TacOperand lowerBinary(SemanticNode node, Session session) {
         String op = node.operator();
+        SourceLocation loc = locationOf(node);
+
+        if ("&&".equals(op) || "||".equals(op)) {
+            boolean isAnd = "&&".equals(op);
+            String shortLabel = session.newLabel(isAnd ? "sc_false" : "sc_true");
+            String endLabel = session.newLabel(isAnd ? "sc_and_end" : "sc_or_end");
+            TacOperand.TempOperand result = session.newTemp(BooleanType.BOOLEAN);
+
+            TacOperand left = lowerExpression(node.child(0), session);
+            session.emit(TacInstruction.branch(
+                    session.nextIndex(), !isAnd, left, shortLabel, TacMetadata.of(loc, "B0", false)));
+
+            TacOperand right = lowerExpression(node.child(1), session);
+            session.emit(TacInstruction.assign(
+                    session.nextIndex(), result, right, BooleanType.BOOLEAN, TacMetadata.of(loc, "B0", false)));
+            session.emit(TacInstruction.jump(
+                    session.nextIndex(), endLabel, TacMetadata.synthetic(loc, "B0", false)));
+
+            session.emit(TacInstruction.label(
+                    session.nextIndex(), shortLabel, TacMetadata.synthetic(loc, "B0", false)));
+            session.emit(TacInstruction.assign(
+                    session.nextIndex(),
+                    result,
+                    TacOperand.ConstantOperand.ofBoolean(!isAnd),
+                    BooleanType.BOOLEAN,
+                    TacMetadata.synthetic(loc, "B0", false)));
+            session.emit(TacInstruction.label(
+                    session.nextIndex(), endLabel, TacMetadata.synthetic(loc, "B0", false)));
+            return result;
+        }
+
         TacOperand rawLeft = lowerExpression(node.child(0), session);
         TacOperand rawRight = lowerExpression(node.child(1), session);
 
-        NumericType leftType = rawLeft.type().orElseThrow();
-        NumericType rightType = rawRight.type().orElseThrow();
-        SourceLocation loc = locationOf(node);
+        if (isComparisonOperator(op)) {
+            TypeDescriptor leftType = rawLeft.type().orElseThrow();
+            TypeDescriptor rightType = rawRight.type().orElseThrow();
+            TacOpcode cmpOp = switch (op) {
+                case "==" -> TacOpcode.EQ;
+                case "!=" -> TacOpcode.NE;
+                case "<" -> TacOpcode.LT;
+                case "<=" -> TacOpcode.LE;
+                case ">" -> TacOpcode.GT;
+                case ">=" -> TacOpcode.GE;
+                default -> throw new IllegalStateException("Unexpected comparison: " + op);
+            };
+            TacOperand leftCmp;
+            TacOperand rightCmp;
+            if (leftType == BooleanType.BOOLEAN && rightType == BooleanType.BOOLEAN) {
+                leftCmp = rawLeft;
+                rightCmp = rawRight;
+            } else {
+                NumericType promotedCmp = NumericTypePromotion.binary(
+                        (NumericType) leftType, (NumericType) rightType);
+                leftCmp = convertIfNeeded(rawLeft, promotedCmp, locationOf(node.child(0)), session);
+                rightCmp = convertIfNeeded(rawRight, promotedCmp, locationOf(node.child(1)), session);
+            }
+            TacOperand.TempOperand dst = session.newTemp(BooleanType.BOOLEAN);
+            session.emit(TacInstruction.binary(
+                    session.nextIndex(), cmpOp, dst, leftCmp, rightCmp,
+                    BooleanType.BOOLEAN, TacMetadata.of(loc, "B0", false)));
+            return dst;
+        }
+
+        NumericType leftType = (NumericType) rawLeft.type().orElseThrow();
+        NumericType rightType = (NumericType) rawRight.type().orElseThrow();
 
         if ("<<".equals(op) || ">>".equals(op) || ">>>".equals(op)) {
             IntegerType shiftResult = IntegerPromotion.shift((IntegerType) leftType);
@@ -312,7 +545,7 @@ public final class AstToTacGenerator {
     }
 
     private TacOperand lowerCast(SemanticNode node, Session session) {
-        NumericType targetType = resolveDeclaredType(node);
+        NumericType targetType = (NumericType) resolveDeclaredType(node);
         TacOperand inner = lowerExpression(node.child(0), session);
         TacOperand.TempOperand dst = session.newTemp(targetType);
         session.emit(TacInstruction.unary(
@@ -326,8 +559,8 @@ public final class AstToTacGenerator {
     }
 
     private TacOperand convertIfNeeded(
-            TacOperand operand, NumericType targetType, SourceLocation loc, Session session) {
-        NumericType current = operand.type().orElseThrow();
+            TacOperand operand, TypeDescriptor targetType, SourceLocation loc, Session session) {
+        TypeDescriptor current = operand.type().orElseThrow();
         if (current.equals(targetType)) {
             return operand;
         }
@@ -342,39 +575,57 @@ public final class AstToTacGenerator {
         return dst;
     }
 
-    private NumericType resolveType(SemanticNode node, Session session) {
+    private TypeDescriptor resolveType(SemanticNode node, Session session) {
         if (session.typedAst != null && node.sourceNode() != null) {
             Optional<TypeDescriptor> annotated = session.typedAst.typeOf(node.sourceNode());
-            if (annotated.isPresent() && annotated.get() instanceof NumericType num) {
-                return num;
+            if (annotated.isPresent()
+                    && (annotated.get() instanceof NumericType || annotated.get() == BooleanType.BOOLEAN)) {
+                return annotated.get();
             }
         }
         return switch (node.kind()) {
             case INTEGER_LITERAL -> rangeValidator.parseJavaIntegerLiteral(node.literal()).type();
             case CHARACTER_LITERAL -> IntegerType.CHAR;
             case FLOATING_LITERAL -> floatParser.parse(node.literal()).type();
-            case IDENTIFIER -> session.lookup(node.name()).numericType();
-            case UNARY_EXPRESSION -> NumericTypePromotion.unary(resolveType(node.child(0), session));
+            case BOOLEAN_LITERAL -> BooleanType.BOOLEAN;
+            case IDENTIFIER, UPDATE_EXPRESSION -> session.lookup(node.name()).valueType();
+            case UNARY_EXPRESSION -> "!".equals(node.operator())
+                    ? BooleanType.BOOLEAN
+                    : NumericTypePromotion.unary((NumericType) resolveType(node.child(0), session));
             case BINARY_EXPRESSION -> {
                 String op = node.operator();
+                if ("&&".equals(op) || "||".equals(op) || isComparisonOperator(op)) {
+                    yield BooleanType.BOOLEAN;
+                }
                 if ("<<".equals(op) || ">>".equals(op) || ">>>".equals(op)) {
                     yield IntegerPromotion.shift((IntegerType) resolveType(node.child(0), session));
                 }
-                yield NumericTypePromotion.binary(resolveType(node.child(0), session), resolveType(node.child(1), session));
+                yield NumericTypePromotion.binary(
+                        (NumericType) resolveType(node.child(0), session),
+                        (NumericType) resolveType(node.child(1), session));
             }
             case CAST_EXPRESSION, VARIABLE_DECLARATION -> resolveDeclaredType(node);
             default -> throw new IllegalArgumentException("Cannot resolve type for node: " + node.kind());
         };
     }
 
-    private static NumericType resolveDeclaredType(SemanticNode node) {
+    private static TypeDescriptor resolveDeclaredType(SemanticNode node) {
+        if (BooleanType.BOOLEAN.typeName().equals(node.typeName())) {
+            return BooleanType.BOOLEAN;
+        }
         return NumericTypePromotion.resolve(node.typeName())
-                .orElseThrow(() -> new IllegalArgumentException("Unsupported numeric type: " + node.typeName()));
+                .orElseThrow(() -> new IllegalArgumentException("Unsupported type: " + node.typeName()));
+    }
+
+    private static boolean isComparisonOperator(String op) {
+        return "==".equals(op) || "!=".equals(op) || "<".equals(op)
+                || "<=".equals(op) || ">".equals(op) || ">=".equals(op);
     }
 
     private static boolean isNonZeroIntegralConstant(TacOperand operand) {
         return operand instanceof TacOperand.ConstantOperand c
-                && c.numericType().isIntegral()
+                && c.valueType() instanceof NumericType num
+                && num.isIntegral()
                 && c.intValue().signum() != 0;
     }
 
@@ -383,13 +634,17 @@ public final class AstToTacGenerator {
     }
 
     private static final class Session {
+        record LoopLabels(String continueLabel, String breakLabel) { }
+
         final TypedAst typedAst;
         final List<TacInstruction> instructions = new ArrayList<>();
         final List<Map<String, TacOperand.VariableOperand>> scopes = new ArrayList<>();
         final Set<String> declaredVariables = new LinkedHashSet<>();
         final Set<String> rootVariables = new LinkedHashSet<>();
+        final Deque<LoopLabels> loopStack = new ArrayDeque<>();
         int tempCounter = 0;
         int scopeCounter = 0;
+        int labelCounter = 0;
 
         Session(TypedAst typedAst) {
             this.typedAst = typedAst;
@@ -405,7 +660,7 @@ public final class AstToTacGenerator {
             scopes.remove(scopes.size() - 1);
         }
 
-        TacOperand.VariableOperand declare(String name, NumericType type, boolean isRoot) {
+        TacOperand.VariableOperand declare(String name, TypeDescriptor type, boolean isRoot) {
             String scopedId = isRoot ? name : name + "#" + scopeCounter;
             TacOperand.VariableOperand op = new TacOperand.VariableOperand(name, scopedId, type, isRoot);
             scopes.get(scopes.size() - 1).put(name, op);
@@ -426,9 +681,13 @@ public final class AstToTacGenerator {
             throw new IllegalStateException("Undefined variable during TAC lowering: " + name);
         }
 
-        TacOperand.TempOperand newTemp(NumericType type) {
+        TacOperand.TempOperand newTemp(TypeDescriptor type) {
             int id = tempCounter++;
             return new TacOperand.TempOperand("t" + id, id, type);
+        }
+
+        String newLabel(String hint) {
+            return hint + "_" + (labelCounter++);
         }
 
         int nextIndex() {

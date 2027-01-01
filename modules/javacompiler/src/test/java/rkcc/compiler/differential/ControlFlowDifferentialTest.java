@@ -14,9 +14,9 @@ import rkcc.compiler.differential.DifferentialTestCase.OutputVar;
 import rkcc.compiler.integration.CompilationResult;
 
 /**
- * Category H — Trap-preserving evaluation order (4-way), integrated Java boolean/control-flow
- * differential verification (Default -O0/-O1 vs JVM + explicit TAC IR_GENERATION rejection),
- * and clean rejection of still-unsupported Java syntax.
+ * Category H — Trap-preserving evaluation order and complete Java boolean, relational,
+ * short-circuit, branching, loop, break/continue, and update expression verification (4-way:
+ * Default -O0/-O1 and TAC -O0/-O1 vs JVM), plus clean rejection of still-unsupported syntax.
  */
 class ControlFlowDifferentialTest {
 
@@ -155,7 +155,187 @@ class ControlFlowDifferentialTest {
                             result = 99;
                         }
                         """,
-                        List.of(OutputVar.ofInt("result"))));
+                        List.of(OutputVar.ofInt("result"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-008",
+                        """
+                        boolean a = true;
+                        boolean b = false;
+                        boolean c = true;
+                        boolean eq1 = (a == c);
+                        boolean ne1 = (a != b);
+                        boolean logic = !(a == b) && ((b != c) || !a);
+                        """,
+                        List.of(OutputVar.ofBoolean("eq1"), OutputVar.ofBoolean("ne1"),
+                                OutputVar.ofBoolean("logic"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-009",
+                        """
+                        double nanV = 0.0 / 0.0;
+                        double nz = -0.0;
+                        double pz = 0.0;
+                        double infV = 1.0 / 0.0;
+                        boolean zEq = (nz == pz);
+                        boolean nanEq = (nanV == nanV);
+                        boolean nanNe = (nanV != nanV);
+                        boolean nanLt = (nanV < 1.0) || (nanV > 1.0) || (nanV <= 0.0) || (nanV >= 0.0);
+                        boolean mixedRel = (1.5f < 2.0) && (infV > 1e9) && (5 <= 5.0);
+                        """,
+                        List.of(OutputVar.ofBoolean("zEq"), OutputVar.ofBoolean("nanEq"),
+                                OutputVar.ofBoolean("nanNe"), OutputVar.ofBoolean("nanLt"),
+                                OutputVar.ofBoolean("mixedRel"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-010",
+                        """
+                        int outerSum = 0;
+                        for (int i = 0; i < 4; i++) {
+                            if (i == 1) {
+                                continue;
+                            }
+                            int k = 0;
+                            while (k < 4) {
+                                k++;
+                                if (k == 2) {
+                                    continue;
+                                }
+                                if (k == 4) {
+                                    break;
+                                }
+                                outerSum = outerSum + i * 10 + k;
+                            }
+                        }
+                        """,
+                        List.of(OutputVar.ofInt("outerSum"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-011",
+                        """
+                        int acc = 0;
+                        for (int i = 0; i < 3; i++) {
+                            acc = acc + i;
+                        }
+                        for (int i = 10; i < 12; i++) {
+                            acc = acc + i;
+                        }
+                        int infCount = 0;
+                        for (;;) {
+                            infCount++;
+                            if (infCount >= 3) {
+                                break;
+                            }
+                        }
+                        if (acc > 0) {
+                            int accShadowed = 999;
+                            acc = acc + 1;
+                        }
+                        """,
+                        List.of(OutputVar.ofInt("acc"), OutputVar.ofInt("infCount"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-012",
+                        """
+                        byte by = 127;
+                        byte afterInc = ++by;
+                        char ch = 'A';
+                        char oldCh = ch++;
+                        int c = 3;
+                        int condHits = 0;
+                        while (c-- > 0) {
+                            if (++condHits == 2) {
+                                condHits = condHits + 10;
+                            }
+                        }
+                        long lv = 100L;
+                        long preL = --lv;
+                        """,
+                        List.of(OutputVar.ofByte("by"), OutputVar.ofByte("afterInc"),
+                                OutputVar.ofChar("ch"), OutputVar.ofChar("oldCh"),
+                                OutputVar.ofInt("c"), OutputVar.ofInt("condHits"),
+                                OutputVar.ofLong("lv"), OutputVar.ofLong("preL"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-013",
+                        """
+                        int sum = 0;
+                        for (int d = -2; d <= 3; d++) {
+                            if (d != 0 && (12 / d) >= 3) {
+                                sum = sum + d;
+                            }
+                        }
+                        """,
+                        List.of(OutputVar.ofInt("sum"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-014",
+                        """
+                        int s1 = 1;
+                        boolean scOr = (s1++ > 0) || (s1++ > 10);
+                        int s2 = 1;
+                        boolean scAnd = (s2++ > 5) && (s2++ > 0);
+                        """,
+                        List.of(OutputVar.ofInt("s1"), OutputVar.ofBoolean("scOr"),
+                                OutputVar.ofInt("s2"), OutputVar.ofBoolean("scAnd"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-015",
+                        """
+                        int sum = 0;
+                        for (int i = 0; i < 5; i++) {
+                            if (i == 2) {
+                                sum = sum + 100;
+                                if (true) {
+                                    break;
+                                }
+                                sum = 9999;
+                            }
+                            sum = sum + i;
+                        }
+                        """,
+                        List.of(OutputVar.ofInt("sum"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-016",
+                        """
+                        int w = 10;
+                        int wCount = 0;
+                        while (w < 10) {
+                            wCount = wCount + 1;
+                            w++;
+                        }
+                        int fCount = 0;
+                        for (int i = 5; i < 5; i++) {
+                            fCount = fCount + i;
+                        }
+                        boolean ran = (wCount > 0) || (fCount > 0);
+                        """,
+                        List.of(OutputVar.ofInt("wCount"), OutputVar.ofInt("fCount"),
+                                OutputVar.ofBoolean("ran"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-017",
+                        """
+                        int val = 2147483645;
+                        for (int step = 0; step < 5; step++) {
+                            val = val + 1;
+                        }
+                        byte bv = 125;
+                        for (int k = 0; k < 5; k++) {
+                            bv++;
+                        }
+                        """,
+                        List.of(OutputVar.ofInt("val"), OutputVar.ofByte("bv"))),
+                DifferentialTestCase.standard(
+                        "CTRL-CF-018",
+                        """
+                        int base = 6;
+                        int inv = base * 2 + 1;
+                        int dead = 999;
+                        int acc = 0;
+                        for (int i = 0; i < 4; i++) {
+                            int temp = i * 4;
+                            if (i % 2 == 0) {
+                                acc = acc + inv + temp;
+                            } else {
+                                acc = acc + (i * 4);
+                            }
+                        }
+                        dead = acc - 1;
+                        """,
+                        List.of(OutputVar.ofInt("inv"), OutputVar.ofInt("acc"),
+                                OutputVar.ofInt("dead"))));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -168,10 +348,10 @@ class ControlFlowDifferentialTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("controlFlowCases")
-    void verifiesBooleanAndControlFlowDefaultBackendsAndRejectsTac(
+    void verifiesBooleanAndControlFlowFourWay(
             DifferentialTestCase testCase, @TempDir Path tempDir) throws Exception {
-        PhaseCTestSupport.verifyDefaultControlFlowCase(
-                "Category H: Boolean & Control Flow (Default -O0/-O1)", testCase, tempDir);
+        PhaseCTestSupport.verifySupportedCase(
+                "Category H: Boolean & Control Flow (4-Way)", testCase, tempDir);
     }
 
     @Test

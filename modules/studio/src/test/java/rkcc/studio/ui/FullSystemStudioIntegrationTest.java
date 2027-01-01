@@ -99,15 +99,16 @@ final class FullSystemStudioIntegrationTest {
             assertEquals(CacheStatus.HIT, hit.metrics().stageSnapshot().cacheStatus());
             assertEquals(Boolean.TRUE, hit.accelerationReport().cacheStatistics().cacheHit());
 
-            // 2. Explicit TAC override on control flow produces a clean diagnostic & inline marker (PR #13)
-            CompilationResult tacUnsupported = service.compileBlocking(
+            // 2. Explicit TAC override on control flow now succeeds and populates TAC/CFG/ASM alongside cache isolation
+            CompilationResult tacControlFlow = service.compileBlocking(
                 loopSource,
                 null,
                 new OptimizationConfiguration(true, OptimizationLevel.NONE, List.of(), false, true)
             );
-            assertFalse(tacUnsupported.success());
-            assertEquals(CompilationStage.OPTIMIZATION, tacUnsupported.failedStage());
-            assertFalse(tacUnsupported.diagnostics().isEmpty());
+            assertTrue(tacControlFlow.success(), tacControlFlow.summaryMessage() + " | " + tacControlFlow.diagnostics());
+            assertTrue(tacControlFlow.assemblyText() != null && tacControlFlow.assemblyText().contains("__tac_lbl_for_cond"));
+            assertFalse(tacControlFlow.irArtifacts().isEmpty());
+            assertEquals(CacheStatus.MISS, tacControlFlow.metrics().stageSnapshot().cacheStatus());
 
             // Verify PR #13 inline marker computation on a semantic error line
             Path errFile = tempDir.resolve("Err.java");

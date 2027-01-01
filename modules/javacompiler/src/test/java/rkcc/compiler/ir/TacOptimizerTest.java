@@ -118,4 +118,38 @@ class TacOptimizerTest {
         double pzVal = ((TacOperand.ConstantOperand) pzAssign.operands().get(0)).asDouble();
         assertEquals(Double.doubleToRawLongBits(0.0d), Double.doubleToRawLongBits(pzVal));
     }
+
+    @Test
+    void preservesLoopVariablesAndBranchesWhileFoldingBooleanAndRelationalConstants() {
+        String source = """
+                boolean neg = !false;
+                boolean rel = (5 < 6) && (10 >= 10);
+                boolean nanEq = (0.0 / 0.0) == (0.0 / 0.0);
+                int sum = 0;
+                for (int i = 0; i < 4; i++) {
+                    if (i == 2) {
+                        continue;
+                    }
+                    sum = sum + i;
+                }
+                int dead = 42;
+                int result = sum;
+                dead = 99;
+                """;
+        TacProgram unopt = toUnoptTac(source);
+        TacOptimizer.OptimizationReport report = OPTIMIZER.optimizeWithReport(unopt);
+        TacProgram opt = report.program();
+
+        assertTrue(VALIDATOR.validate(opt).valid(), () -> "Invalid opt IR: " + VALIDATOR.validate(opt).diagnostics());
+        assertTrue(report.foldedCount() >= 3);
+        // Loop update for scoped variable i#1 must not be eliminated by DCE
+        assertTrue(opt.instructions().stream().anyMatch(
+                i -> i.destination().map(d -> d.format().startsWith("i#")).orElse(false)
+                        && i.opcode() == TacOpcode.ASSIGN));
+        // nanEq must fold to false per IEEE 754
+        TacInstruction nanAssign = opt.instructions().stream()
+                .filter(i -> i.destination().map(d -> "nanEq".equals(d.format())).orElse(false))
+                .findFirst().orElseThrow();
+        assertFalse(((TacOperand.ConstantOperand) nanAssign.operands().get(0)).asBoolean());
+    }
 }

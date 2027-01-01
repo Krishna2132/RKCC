@@ -12,9 +12,11 @@ import rkcc.compiler.ir.TacInstruction;
 import rkcc.compiler.ir.TacOpcode;
 import rkcc.compiler.ir.TacOperand;
 import rkcc.compiler.ir.TacProgram;
+import rkcc.compiler.types.BooleanType;
 import rkcc.compiler.types.FloatingPointType;
 import rkcc.compiler.types.IntegerType;
 import rkcc.compiler.types.NumericType;
+import rkcc.compiler.types.TypeDescriptor;
 
 /**
  * Experimental TAC-to-x86-64 NASM backend lowering a validated (and optionally optimized)
@@ -70,21 +72,21 @@ public final class TacAssemblyGenerator {
 
     private static void declareRootVariablesFirst(
             TacProgram program, MemoryAllocator memory, Set<String> declaredSlots) {
-        Map<String, NumericType> rootTypes = new java.util.LinkedHashMap<>();
+        Map<String, TypeDescriptor> rootTypes = new java.util.LinkedHashMap<>();
         for (TacInstruction insn : program.instructions()) {
             if (insn.destination().isPresent()
                     && insn.destination().get() instanceof TacOperand.VariableOperand v
                     && v.rootScope()) {
-                rootTypes.putIfAbsent(v.scopedId(), v.numericType());
+                rootTypes.putIfAbsent(v.scopedId(), v.valueType());
             }
             for (TacOperand op : insn.operands()) {
                 if (op instanceof TacOperand.VariableOperand v && v.rootScope()) {
-                    rootTypes.putIfAbsent(v.scopedId(), v.numericType());
+                    rootTypes.putIfAbsent(v.scopedId(), v.valueType());
                 }
             }
         }
         for (String rootName : program.rootVariables()) {
-            NumericType type = rootTypes.getOrDefault(rootName, IntegerType.INT);
+            TypeDescriptor type = rootTypes.getOrDefault(rootName, IntegerType.INT);
             memory.declare(rootName, type);
             declaredSlots.add("var:" + rootName);
         }
@@ -95,12 +97,12 @@ public final class TacAssemblyGenerator {
         if (operand instanceof TacOperand.TempOperand t) {
             String key = t.storageKey().orElseThrow();
             if (declaredSlots.add(key)) {
-                memory.declare("@tac_" + t.name(), t.numericType());
+                memory.declare("@tac_" + t.name(), t.valueType());
             }
         } else if (operand instanceof TacOperand.VariableOperand v && !v.rootScope()) {
             String key = v.storageKey().orElseThrow();
             if (declaredSlots.add(key)) {
-                memory.declare(slotName(v), v.numericType());
+                memory.declare(slotName(v), v.valueType());
             }
         }
     }
@@ -142,20 +144,25 @@ public final class TacAssemblyGenerator {
             return;
         }
         if (op == TacOpcode.BRANCH_IF_TRUE || op == TacOpcode.BRANCH_IF_FALSE) {
+            TacOperand cond = insn.operands().get(0);
             String lbl = ((TacOperand.LabelOperand) insn.operands().get(1)).label();
-            loadOperandGp("rbx", insn.operands().get(0), memory, body);
-            body.emit("test", "ebx", "ebx");
+            loadOperandGp("rbx", cond, memory, body);
+            String regCmp = cond.type().orElse(null) == IntegerType.LONG ? "rbx" : "ebx";
+            body.emit("test", regCmp, regCmp);
             body.emit(op == TacOpcode.BRANCH_IF_TRUE ? "jnz" : "jz", "__tac_lbl_" + lbl);
             return;
         }
 
         TacOperand dst = insn.destination().orElseThrow();
         ensureSlotDeclared(dst, memory, declaredSlots);
-        NumericType resultType = insn.resultType().orElseThrow();
+        TypeDescriptor resultType = insn.resultType().orElseThrow();
 
         if (op == TacOpcode.ASSIGN) {
             TacOperand src = insn.operands().get(0);
-            if (resultType instanceof FloatingPointType fp) {
+            if (resultType == BooleanType.BOOLEAN) {
+                loadOperandGp("rbx", src, memory, body);
+                body.emit("mov", memory.operand(slotName(dst)), "bl");
+            } else if (resultType instanceof FloatingPointType fp) {
                 loadOperandXmm("xmm4", src, fp, memory, body, floating);
                 floating.storeVariable(memory.operand(slotName(dst)), fp, "xmm4");
             } else {
@@ -168,21 +175,37 @@ public final class TacAssemblyGenerator {
 
         if (op == TacOpcode.CAST) {
             TacOperand src = insn.operands().get(0);
-            NumericType srcType = src.type().orElseThrow();
-            emitCast(src, srcType, dst, resultType, memory, body, floating);
+            NumericType srcType = (NumericType) src.type().orElseThrow();
+            emitCast(src, srcType, dst, (NumericType) resultType, memory, body, floating);
             return;
         }
 
+        if (op == TacOpcode.LOGICAL_NOT) {
+            loadOperandGp("rbx", insn.operands().get(0), memory, body);
+            body.emit("xor", "ebx", "1");
+            body.emit("mov", memory.operand(slotName(dst)), "bl");
+            return;
+        }
+
+        if (op.isRelational()) {
+            TacOperand left = insn.operands().get(0);
+            TacOperand right = insn.operands().get(1);
+            TypeDescriptor cmpType = left.type().orElseThrow();
+            emitRelational(op, cmpType, left, right, dst, memory, body, floating);
+            return;
+        }
+
+        NumericType numericResult = (NumericType) resultType;
         if (op.isUnary()) {
             TacOperand src = insn.operands().get(0);
-            if (resultType instanceof FloatingPointType fp) {
+            if (numericResult instanceof FloatingPointType fp) {
                 loadOperandXmm("xmm4", src, fp, memory, body, floating);
                 if (op == TacOpcode.NEG) {
                     floating.negate("xmm4", fp);
                 }
                 floating.storeVariable(memory.operand(slotName(dst)), fp, "xmm4");
             } else {
-                boolean isLong = resultType == IntegerType.LONG;
+                boolean isLong = numericResult == IntegerType.LONG;
                 loadOperandGp("rbx", src, memory, body);
                 if (op == TacOpcode.NEG) {
                     arithmetic.negate("rbx", isLong);
@@ -190,7 +213,7 @@ public final class TacAssemblyGenerator {
                     bitwise.not("rbx", isLong);
                 }
                 body.emit("mov", memory.operand(slotName(dst)),
-                        RegisterAllocator.forType("rbx", (IntegerType) resultType));
+                        RegisterAllocator.forType("rbx", (IntegerType) numericResult));
             }
             return;
         }
@@ -199,7 +222,7 @@ public final class TacAssemblyGenerator {
         TacOperand left = insn.operands().get(0);
         TacOperand right = insn.operands().get(1);
 
-        if (resultType instanceof FloatingPointType fp) {
+        if (numericResult instanceof FloatingPointType fp) {
             loadOperandXmm("xmm4", left, fp, memory, body, floating);
             loadOperandXmm("xmm5", right, fp, memory, body, floating);
             String fpOp = TacFormatter.symbolFor(op);
@@ -208,11 +231,14 @@ public final class TacAssemblyGenerator {
             return;
         }
 
-        IntegerType intResult = (IntegerType) resultType;
+        IntegerType intResult = (IntegerType) numericResult;
         boolean isLong = intResult == IntegerType.LONG;
         loadOperandGp("rbx", left, memory, body);
 
-        if (optLevel.isEnabled() && right instanceof TacOperand.ConstantOperand c && c.numericType().isIntegral()) {
+        if (optLevel.isEnabled()
+                && right instanceof TacOperand.ConstantOperand c
+                && c.valueType() instanceof NumericType numRight
+                && numRight.isIntegral()) {
             if (op.isShift()) {
                 int dist = c.intValue().intValue() & (isLong ? 63 : 31);
                 if (dist != 0) {
@@ -325,9 +351,77 @@ public final class TacAssemblyGenerator {
         body.emit("mov", memory.operand(slotName(dst)), RegisterAllocator.forType("rbx", toInt));
     }
 
+    private static void emitRelational(
+            TacOpcode op,
+            TypeDescriptor cmpType,
+            TacOperand left,
+            TacOperand right,
+            TacOperand dst,
+            MemoryAllocator memory,
+            AssemblyEmitter body,
+            FloatingPointInstructionGenerator floating) {
+        String dstMem = memory.operand(slotName(dst));
+        if (cmpType instanceof FloatingPointType fp) {
+            loadOperandXmm("xmm4", left, fp, memory, body, floating);
+            loadOperandXmm("xmm5", right, fp, memory, body, floating);
+            body.emit(fp == FloatingPointType.FLOAT ? "ucomiss" : "ucomisd", "xmm4", "xmm5");
+            switch (op) {
+                case EQ -> {
+                    body.emit("sete", "bl");
+                    body.emit("setnp", "cl");
+                    body.emit("and", "bl", "cl");
+                }
+                case NE -> {
+                    body.emit("setne", "bl");
+                    body.emit("setp", "cl");
+                    body.emit("or", "bl", "cl");
+                }
+                case LT -> {
+                    body.emit("setb", "bl");
+                    body.emit("setnp", "cl");
+                    body.emit("and", "bl", "cl");
+                }
+                case LE -> {
+                    body.emit("setbe", "bl");
+                    body.emit("setnp", "cl");
+                    body.emit("and", "bl", "cl");
+                }
+                case GT -> body.emit("seta", "bl");
+                case GE -> {
+                    body.emit("setae", "bl");
+                    body.emit("setnp", "cl");
+                    body.emit("and", "bl", "cl");
+                }
+                default -> throw new IllegalStateException("Unexpected relational opcode: " + op);
+            }
+            body.emit("mov", dstMem, "bl");
+            return;
+        }
+
+        loadOperandGp("rbx", left, memory, body);
+        loadOperandGp("rsi", right, memory, body);
+        boolean isLong = cmpType == IntegerType.LONG;
+        body.emit("cmp", isLong ? "rbx" : "ebx", isLong ? "rsi" : "esi");
+        String setcc = switch (op) {
+            case EQ -> "sete";
+            case NE -> "setne";
+            case LT -> "setl";
+            case LE -> "setle";
+            case GT -> "setg";
+            case GE -> "setge";
+            default -> throw new IllegalStateException("Unexpected relational opcode: " + op);
+        };
+        body.emit(setcc, "bl");
+        body.emit("mov", dstMem, "bl");
+    }
+
     private static void loadOperandGp(
             String reg, TacOperand operand, MemoryAllocator memory, AssemblyEmitter body) {
         if (operand instanceof TacOperand.ConstantOperand c) {
+            if (c.valueType() == BooleanType.BOOLEAN) {
+                body.emit("mov", RegisterAllocator.reg32(reg), c.asBoolean() ? "1" : "0");
+                return;
+            }
             IntegerType intType = (IntegerType) c.numericType();
             if (intType == IntegerType.LONG) {
                 body.emit("mov", RegisterAllocator.reg64(reg),
@@ -338,8 +432,13 @@ public final class TacAssemblyGenerator {
             }
             return;
         }
-        IntegerType type = (IntegerType) operand.type().orElseThrow();
+        TypeDescriptor desc = operand.type().orElseThrow();
         String memOp = memory.operand(slotName(operand));
+        if (desc == BooleanType.BOOLEAN) {
+            body.emit("movzx", RegisterAllocator.reg32(reg), memOp);
+            return;
+        }
+        IntegerType type = (IntegerType) desc;
         switch (type) {
             case BYTE, SHORT -> body.emit("movsx", RegisterAllocator.reg32(reg), memOp);
             case CHAR -> body.emit("movzx", RegisterAllocator.reg32(reg), memOp);
@@ -467,7 +566,16 @@ public final class TacAssemblyGenerator {
             AssemblyEmitter out, MemoryAllocator memory, X86AssemblyGenerator.OutputMode mode) {
         for (Map.Entry<String, String> entry : memory.getRootVariables().entrySet()) {
             String label = entry.getValue();
-            NumericType type = memory.getTypeByLabel(label);
+            TypeDescriptor descriptor = memory.getDescriptorByLabel(label);
+            if (descriptor == BooleanType.BOOLEAN) {
+                out.emit("lea", "rdi", "[__fmt_str_i64]");
+                out.emit("lea", "rsi", "[__name_" + label + "]");
+                out.emit("movzx", "edx", "byte [" + label + "]");
+                out.emit("xor", "eax", "eax");
+                out.emit("call", "printf");
+                continue;
+            }
+            NumericType type = (NumericType) descriptor;
             if (type instanceof IntegerType intType) {
                 out.emit("lea", "rdi", "[__fmt_str_i64]");
                 out.emit("lea", "rsi", "[__name_" + label + "]");
@@ -510,18 +618,23 @@ public final class TacAssemblyGenerator {
     private static void emitVariablePrints(AssemblyEmitter out, MemoryAllocator memory) {
         for (Map.Entry<String, String> entry : memory.getRootVariables().entrySet()) {
             String label = entry.getValue();
-            IntegerType type = (IntegerType) memory.getTypeByLabel(label);
+            TypeDescriptor descriptor = memory.getDescriptorByLabel(label);
             out.emit("mov", "eax", "1");
             out.emit("mov", "edi", "1");
             out.emit("lea", "rsi", "[__lbl_" + label + "]");
             out.emit("mov", "edx", "__lbl_" + label + "_len");
             out.emit("syscall");
-            switch (type) {
-                case BYTE -> out.emit("movsx", "rax", "byte [" + label + "]");
-                case SHORT -> out.emit("movsx", "rax", "word [" + label + "]");
-                case CHAR -> out.emit("movzx", "eax", "word [" + label + "]");
-                case INT -> out.emit("movsxd", "rax", "dword [" + label + "]");
-                case LONG -> out.emit("mov", "rax", "qword [" + label + "]");
+            if (descriptor == BooleanType.BOOLEAN) {
+                out.emit("movzx", "eax", "byte [" + label + "]");
+            } else {
+                IntegerType type = (IntegerType) descriptor;
+                switch (type) {
+                    case BYTE -> out.emit("movsx", "rax", "byte [" + label + "]");
+                    case SHORT -> out.emit("movsx", "rax", "word [" + label + "]");
+                    case CHAR -> out.emit("movzx", "eax", "word [" + label + "]");
+                    case INT -> out.emit("movsxd", "rax", "dword [" + label + "]");
+                    case LONG -> out.emit("mov", "rax", "qword [" + label + "]");
+                }
             }
             out.emit("call", "__print_i64");
         }
