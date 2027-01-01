@@ -2,8 +2,13 @@ name: RKCC Strict Linux Native & Benchmark Verification
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - 'main'
   push:
     branches:
+      - 'main'
+      - 'krishna/integrate-compiler-benchmarking'
       - 'krishna/compiler-benchmarking'
     paths:
       - 'modules/nativecode/**'
@@ -76,6 +81,16 @@ jobs:
       - name: Verify benchmark module and run TC-01 native smoke benchmark
         run: |
           bash .github/scripts/mvn-retry.sh reports/ci-logs/benchmark-build.log mvn -B -f modules/benchmark/pom.xml clean verify
+          python3 -c '
+          import glob, sys, xml.etree.ElementTree as ET
+          total, skipped = 0, 0
+          for f in sorted(glob.glob("modules/benchmark/target/surefire-reports/TEST-*.xml")):
+              root = ET.parse(f).getroot()
+              total += int(root.attrib["tests"])
+              skipped += int(root.attrib["skipped"])
+          print(f"Benchmark Linux Surefire total={total}, skipped={skipped}")
+          sys.exit(1 if skipped > 0 else 0)
+          '
           java -cp "modules/benchmark/target/compiler-benchmark-0.1.0-SNAPSHOT.jar:modules/javacompiler/target/javacompiler-0.1.0-SNAPSHOT.jar:modules/nativecode/target/native-toolchain-0.1.0-SNAPSHOT.jar" \
             rkcc.benchmark.BenchmarkCli --audit --smoke --attempt-native --export-dir reports/linux-ci-smoke
 
