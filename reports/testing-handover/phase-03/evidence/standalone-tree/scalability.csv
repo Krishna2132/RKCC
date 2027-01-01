@@ -1,0 +1,3 @@
+Test ID,Config,Statements,Compile Median ms,Compile ms/stmt,Relative Scale vs TC-27,Asm Bytes,Asm Insns,Native Run Median ms
+TC-27,A,101,0.2951,0.0029,1.0000,60953,3123,
+TC-28,A,1001,0.8046,0.0008,2.7265,606158,31023,
