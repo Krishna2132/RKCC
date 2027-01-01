@@ -58,10 +58,10 @@ class SupportedCasesVerificationTest {
         assertTrue(output.runs().stream().anyMatch(r ->
                 "TC-40".equals(r.testId()) && r.resultOrError().contains("Java ref=100/100 verified")));
 
-        // Verify TAC/Graph blocked issue and Accel blocked issue are recorded cleanly
-        assertTrue(output.issues().stream().anyMatch(i ->
+        // Verify TAC/Graph and Acceleration are no longer blocked on unified pipeline
+        assertFalse(output.issues().stream().anyMatch(i ->
                 "Blocked".equals(i.status()) && "TAC / Graph".equals(i.stage())));
-        assertTrue(output.issues().stream().anyMatch(i ->
+        assertFalse(output.issues().stream().anyMatch(i ->
                 "Blocked".equals(i.status()) && "Acceleration".equals(i.stage())));
     }
 
