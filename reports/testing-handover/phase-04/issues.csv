@@ -1,0 +1,16 @@
+Issue ID,Test Case ID,Config,Severity,Stage,Summary,Detail,Status
+ISS-001,ALL,A/C,Blocked,TAC / Graph,TAC-dependent tests and graph metrics blocked pending IR and graph capability support,"TAC, dependency graph, CFG, and call graph capabilities are not yet integrated in the compiler pipeline.",Blocked
+ISS-002,ALL,B/D,Blocked,Acceleration,Configs B and D unavailable pending compilation acceleration support,No compilation caching or incremental acceleration flags exist on upstream/main.,Blocked
+ISS-003,TC-18,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [IF_ELSE, RELATIONAL_OPS, BLOCK_SCOPES] are not yet implemented.",Deferred
+ISS-004,TC-19,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [FOR_LOOP, RELATIONAL_OPS, BLOCK_SCOPES] are not yet implemented.",Deferred
+ISS-005,TC-20,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [CLASSES, METHODS, RETURN, PRINT] are not yet implemented.",Deferred
+ISS-006,TC-21,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [CLASSES, METHODS, RECURSION, IF_ELSE, RETURN] are not yet implemented.",Deferred
+ISS-007,TC-22,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [ARRAYS, ENHANCED_FOR] are not yet implemented.",Deferred
+ISS-008,TC-32,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [ARRAYS, FOR_LOOP, PRINT] are not yet implemented.",Deferred
+ISS-009,TC-33,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [FOR_LOOP, RELATIONAL_OPS, BLOCK_SCOPES] are not yet implemented.",Deferred
+ISS-010,TC-34,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [FOR_LOOP, IF_ELSE, BREAK, BOOLEAN, RELATIONAL_OPS] are not yet implemented.",Deferred
+ISS-011,TC-35,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [ARRAYS, BOOLEAN, FOR_LOOP, IF_ELSE] are not yet implemented.",Deferred
+ISS-012,TC-36,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [CLASSES, METHODS, RECURSION, LONG_ARITHMETIC, IF_ELSE, RETURN] are not yet implemented.",Deferred
+ISS-013,TC-37,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [CLASSES, METHODS, RETURN, PRINT] are not yet implemented.",Deferred
+ISS-014,TC-38,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [CLASSES, METHODS, RECURSION, ARRAYS, IF_ELSE, FOR_LOOP] are not yet implemented.",Deferred
+ISS-015,TC-39,ALL,Deferred,CapabilityCheck,Unsupported language subset in current JavaCompiler,"Required capabilities [ARRAYS, WHILE_LOOP, IF_ELSE, BREAK] are not yet implemented.",Deferred
