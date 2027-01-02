@@ -1,0 +1,19 @@
+{
+  "commit": "6541fed",
+  "branch": "krishna/integrate-compiler-benchmarking",
+  "environmentId": "windows-11-amd64-jdk21.0.10",
+  "totalCatalogCases": 40,
+  "supportedCases": 27,
+  "executedCases": 27,
+  "passedCases": 27,
+  "failedCases": 0,
+  "blockedCases": 27,
+  "unsupportedCases": 13,
+  "averageCompileDurationMs": 79.9911,
+  "assemblyDurationMs": null,
+  "linkingDurationMs": null,
+  "nativeRuntimeMs": null,
+  "optimizationPerformanceDifferencePct": -48.0503,
+  "openDefects": 15,
+  "criticalAndHighDefects": 0
+}

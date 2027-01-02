@@ -1,0 +1,108 @@
+name: RKCC Strict Linux Native & Benchmark Verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - 'main'
+  push:
+    branches:
+      - 'main'
+      - 'krishna/integrate-compiler-benchmarking'
+      - 'krishna/compiler-benchmarking'
+    paths:
+      - 'modules/nativecode/**'
+      - 'modules/javacompiler/**'
+      - 'modules/benchmark/**'
+      - '.github/workflows/native-verification-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  linux-native-verification:
+    name: Linux x86-64 ELF64 Native & Benchmark Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RKCC_NATIVE_REQUIRED: "true"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'maven'
+          cache-dependency-path: |
+            modules/nativecode/pom.xml
+            modules/javacompiler/pom.xml
+            modules/benchmark/pom.xml
+
+      - name: Install NASM, GNU binutils, and GCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm binutils gcc
+          nasm -v
+          ld --version
+          gcc --version
+
+      - name: Build and install nativecode module
+        run: bash .github/scripts/mvn-retry.sh reports/ci-logs/nativecode-build.log mvn -B -f modules/nativecode/pom.xml clean install
+
+      - name: Run standalone NativeTestRunner with strict native requirement
+        run: |
+          mkdir -p modules/nativecode/out-test
+          find modules/nativecode/src/main modules/nativecode/src/test -name "*.java" > modules/nativecode/out-test/sources.txt
+          javac --release 17 -d modules/nativecode/out-test @modules/nativecode/out-test/sources.txt
+          java -cp modules/nativecode/out-test compiler.nativecode.NativeTestRunner --require-native
+
+      - name: Build, test, and install javacompiler with strict native checks
+        run: |
+          bash .github/scripts/mvn-retry.sh reports/ci-logs/javacompiler-build.log mvn -B -f modules/javacompiler/pom.xml clean install -Drkcc.native.required=true
+          python3 -c '
+          import glob, sys, xml.etree.ElementTree as ET
+          total, skipped = 0, 0
+          for f in sorted(glob.glob("modules/javacompiler/target/surefire-reports/TEST-*.xml")):
+              root = ET.parse(f).getroot()
+              total += int(root.attrib["tests"])
+              skipped += int(root.attrib["skipped"])
+          print(f"JavaCompiler Linux Surefire total={total}, skipped={skipped}")
+          sys.exit(1 if skipped > 0 else 0)
+          '
+
+      - name: Execute javacompiler sample programs natively
+        run: |
+          java -cp modules/javacompiler/target/classes rkcc.compiler.integration.CompilerCli --input modules/javacompiler/examples/01_basic_arithmetic.java --run
+          java -cp modules/javacompiler/target/classes rkcc.compiler.integration.CompilerCli --input modules/javacompiler/examples/07_basic_float_double.java --run
+
+      - name: Verify benchmark module and run TC-01 native smoke benchmark
+        run: |
+          bash .github/scripts/mvn-retry.sh reports/ci-logs/benchmark-build.log mvn -B -f modules/benchmark/pom.xml clean verify
+          python3 -c '
+          import glob, sys, xml.etree.ElementTree as ET
+          total, skipped = 0, 0
+          for f in sorted(glob.glob("modules/benchmark/target/surefire-reports/TEST-*.xml")):
+              root = ET.parse(f).getroot()
+              total += int(root.attrib["tests"])
+              skipped += int(root.attrib["skipped"])
+          print(f"Benchmark Linux Surefire total={total}, skipped={skipped}")
+          sys.exit(1 if skipped > 0 else 0)
+          '
+          java -cp "modules/benchmark/target/compiler-benchmark-0.1.0-SNAPSHOT.jar:modules/javacompiler/target/javacompiler-0.1.0-SNAPSHOT.jar:modules/nativecode/target/native-toolchain-0.1.0-SNAPSHOT.jar" \
+            rkcc.benchmark.BenchmarkCli --audit --smoke --attempt-native --export-dir reports/linux-ci-smoke
+
+      - name: Upload test and native benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-native-and-benchmark-reports
+          if-no-files-found: warn
+          path: |
+            modules/nativecode/target/surefire-reports/**
+            modules/javacompiler/target/surefire-reports/**
+            modules/benchmark/target/surefire-reports/**
+            reports/linux-ci-smoke/**
+            reports/ci-logs/**

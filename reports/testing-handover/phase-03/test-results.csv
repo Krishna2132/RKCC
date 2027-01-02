@@ -1,0 +1,68 @@
+Test ID,Test name,Source reference,Configuration,Backend,Expected output,Actual output,Correctness status,Execution status,Failure explanation,Evidence path
+TC-01,Operator precedence basic arithmetic,inline,A,javacompiler-x86_64,20,Compiled NASM (1522 chars); Java ref=20,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-01,Operator precedence basic arithmetic,inline,C,javacompiler-x86_64,20,Compiled NASM (1188 chars); Java ref=20,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-02,Parenthesized mixed arithmetic,inline,A,javacompiler-x86_64,84,Compiled NASM (1555 chars); Java ref=84,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-02,Parenthesized mixed arithmetic,inline,C,javacompiler-x86_64,84,Compiled NASM (1188 chars); Java ref=84,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-03,Repeated subexpression addition and multiplication,inline,A,javacompiler-x86_64,930,Compiled NASM (1978 chars); Java ref=930,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-03,Repeated subexpression addition and multiplication,inline,C,javacompiler-x86_64,930,Compiled NASM (1759 chars); Java ref=930,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-04,Constant propagation arithmetic chain,inline,A,javacompiler-x86_64,22,Compiled NASM (1840 chars); Java ref=22,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-04,Constant propagation arithmetic chain,inline,C,javacompiler-x86_64,22,Compiled NASM (1757 chars); Java ref=22,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-05,Power-of-two strength reduction multiplication,inline,A,javacompiler-x86_64,104,Compiled NASM (1515 chars); Java ref=104,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-05,Power-of-two strength reduction multiplication,inline,C,javacompiler-x86_64,104,Compiled NASM (1474 chars); Java ref=104,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-06,Variable reassignment before use,inline,A,javacompiler-x86_64,27,Compiled NASM (1568 chars); Java ref=27,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-06,Variable reassignment before use,inline,C,javacompiler-x86_64,27,Compiled NASM (1474 chars); Java ref=27,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-07,Signed negative division and remainder,inline,A,javacompiler-x86_64,-32,Compiled NASM (2365 chars); Java ref=-32,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-07,Signed negative division and remainder,inline,C,javacompiler-x86_64,-32,Compiled NASM (1759 chars); Java ref=-32,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-08,Signed 32-bit integer overflow wrap-around,inline,A,javacompiler-x86_64,-2147483648,Compiled NASM (1522 chars); Java ref=-2147483648,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-08,Signed 32-bit integer overflow wrap-around,inline,C,javacompiler-x86_64,-2147483648,Compiled NASM (1490 chars); Java ref=-2147483648,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-09,Java 5-bit shift count masking,inline,A,javacompiler-x86_64,6,Compiled NASM (1546 chars); Java ref=6,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-09,Java 5-bit shift count masking,inline,C,javacompiler-x86_64,6,Compiled NASM (1471 chars); Java ref=6,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-10,Signed 64-bit long multiplication,inline,A,javacompiler-x86_64,9000000000,Compiled NASM (1521 chars); Java ref=9000000000,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-10,Signed 64-bit long multiplication,inline,C,javacompiler-x86_64,9000000000,Compiled NASM (1486 chars); Java ref=9000000000,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-11,IEEE 754 double arithmetic,inline,A,javacompiler-x86_64,6.25,Compiled NASM (3143 chars); Java ref=6.25,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-11,IEEE 754 double arithmetic,inline,C,javacompiler-x86_64,6.25,Compiled NASM (2994 chars); Java ref=6.25,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-12,Runtime division by zero trap,inline,A,javacompiler-x86_64,Runtime arithmetic failure,Compiled NASM (2013 chars); Ref trap confirmed: ArithmeticException: / by zero,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-12,Runtime division by zero trap,inline,C,javacompiler-x86_64,Runtime arithmetic failure,Compiled NASM (1998 chars); Ref trap confirmed: ArithmeticException: / by zero,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-13,Narrowing literal out of byte range rejection,inline,A,javacompiler-x86_64,Compile rejection,Expected compile rejection,Pass,COMPILE_REJECTED,,evidence/
+TC-13,Narrowing literal out of byte range rejection,inline,C,javacompiler-x86_64,Compile rejection,Expected compile rejection,Pass,COMPILE_REJECTED,,evidence/
+TC-14,Unbalanced parenthesis syntax error rejection,inline,A,javacompiler-x86_64,Compile rejection,Expected compile rejection,Pass,COMPILE_REJECTED,,evidence/
+TC-14,Unbalanced parenthesis syntax error rejection,inline,C,javacompiler-x86_64,Compile rejection,Expected compile rejection,Pass,COMPILE_REJECTED,,evidence/
+TC-15,Sequential increments (100 statements),REPEAT_INC(100),A,javacompiler-x86_64,100,Compiled NASM (12287 chars); Java ref=100,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-15,Sequential increments (100 statements),REPEAT_INC(100),C,javacompiler-x86_64,100,Compiled NASM (1191 chars); Java ref=100,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-16,Sequential increments (1000 statements),REPEAT_INC(1000),A,javacompiler-x86_64,1000,Compiled NASM (112187 chars); Java ref=1000,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-16,Sequential increments (1000 statements),REPEAT_INC(1000),C,javacompiler-x86_64,1000,Compiled NASM (1192 chars); Java ref=1000,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-17,Sequential increments (10000 statements),REPEAT_INC(10000),A,javacompiler-x86_64,10000,Compiled NASM (1111187 chars); Java ref=10000,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-17,Sequential increments (10000 statements),REPEAT_INC(10000),C,javacompiler-x86_64,10000,Compiled NASM (1193 chars); Java ref=10000,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-18,Conditional branch maximum selection,inline,ALL,javacompiler-x86_64,12,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [IF_ELSE, RELATIONAL_OPS, BLOCK_SCOPES]",evidence/
+TC-19,For-loop arithmetic summation 1..100,inline,ALL,javacompiler-x86_64,5050,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [FOR_LOOP, RELATIONAL_OPS, BLOCK_SCOPES]",evidence/
+TC-20,Chained static helper calls in Main,inline,ALL,javacompiler-x86_64,150,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [CLASSES, METHODS, RETURN, PRINT]",evidence/
+TC-21,Recursive factorial function (n=6),inline,ALL,javacompiler-x86_64,720,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [CLASSES, METHODS, RECURSION, IF_ELSE, RETURN]",evidence/
+TC-22,Integer array allocation and enhanced-for summation,inline,ALL,javacompiler-x86_64,20,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [ARRAYS, ENHANCED_FOR]",evidence/
+TC-23,Complex nested multi-variable arithmetic,inline,A,javacompiler-x86_64,729,Compiled NASM (2895 chars); Java ref=729,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-23,Complex nested multi-variable arithmetic,inline,C,javacompiler-x86_64,729,Compiled NASM (2326 chars); Java ref=729,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-24,Common subexpression evaluation (a*b and a+b),inline,A,javacompiler-x86_64,478,Compiled NASM (2063 chars); Java ref=478,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-24,Common subexpression evaluation (a*b and a+b),inline,C,javacompiler-x86_64,478,Compiled NASM (1758 chars); Java ref=478,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-25,Mixed int-to-double numeric promotion,inline,A,javacompiler-x86_64,20.75,Compiled NASM (3335 chars); Java ref=20.75,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-25,Mixed int-to-double numeric promotion,inline,C,javacompiler-x86_64,20.75,Compiled NASM (3217 chars); Java ref=20.75,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-26,Cubic polynomial evaluation,inline,A,javacompiler-x86_64,14,Compiled NASM (1825 chars); Java ref=14,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-26,Cubic polynomial evaluation,inline,C,javacompiler-x86_64,14,Compiled NASM (1472 chars); Java ref=14,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-27,Modulo arithmetic sequence (100 statements),MODULO_STEP(100),A,javacompiler-x86_64,853876,Compiled NASM (42002 chars); Java ref=853876,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-27,Modulo arithmetic sequence (100 statements),MODULO_STEP(100),C,javacompiler-x86_64,853876,Compiled NASM (1184 chars); Java ref=853876,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-28,Modulo arithmetic sequence (1000 statements),MODULO_STEP(1000),A,javacompiler-x86_64,829470,Compiled NASM (414402 chars); Java ref=829470,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-28,Modulo arithmetic sequence (1000 statements),MODULO_STEP(1000),C,javacompiler-x86_64,829470,Compiled NASM (1184 chars); Java ref=829470,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-29,Modulo arithmetic sequence (10000 statements),MODULO_STEP(10000),A,javacompiler-x86_64,984376,Compiled NASM (4183402 chars); Java ref skipped (JVM 64KB method limit),Pass,ASSEMBLY_GENERATED,,evidence/
+TC-29,Modulo arithmetic sequence (10000 statements),MODULO_STEP(10000),C,javacompiler-x86_64,984376,Compiled NASM (1184 chars); Java ref skipped (JVM 64KB method limit),Pass,ASSEMBLY_GENERATED,,evidence/
+TC-30,Modulo arithmetic sequence (50000 statements),MODULO_STEP(50000),A,javacompiler-x86_64,822560,Compiled NASM (21023402 chars); Java ref skipped (JVM 64KB method limit),Pass,ASSEMBLY_GENERATED,,evidence/
+TC-30,Modulo arithmetic sequence (50000 statements),MODULO_STEP(50000),C,javacompiler-x86_64,822560,Compiled NASM (1184 chars); Java ref skipped (JVM 64KB method limit),Pass,ASSEMBLY_GENERATED,,evidence/
+TC-31,Deeply nested 128-level parenthesized addition,NESTED_ADD(128),A,javacompiler-x86_64,129,Compiled NASM (5577 chars); Java ref=129,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-31,Deeply nested 128-level parenthesized addition,NESTED_ADD(128),C,javacompiler-x86_64,129,Compiled NASM (1473 chars); Java ref=129,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-32,2x2 integer matrix multiplication,inline,ALL,javacompiler-x86_64,"19,22,43,50",,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [ARRAYS, FOR_LOOP, PRINT]",evidence/
+TC-33,Iterative Fibonacci F(10),inline,ALL,javacompiler-x86_64,55,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [FOR_LOOP, RELATIONAL_OPS, BLOCK_SCOPES]",evidence/
+TC-34,Prime count up to 100 using nested loops and break,inline,ALL,javacompiler-x86_64,25,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [FOR_LOOP, IF_ELSE, BREAK, BOOLEAN, RELATIONAL_OPS]",evidence/
+TC-35,Sieve of Eratosthenes up to 100,inline,ALL,javacompiler-x86_64,25,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [ARRAYS, BOOLEAN, FOR_LOOP, IF_ELSE]",evidence/
+TC-36,Recursive 64-bit long factorial fact(12),inline,ALL,javacompiler-x86_64,479001600,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [CLASSES, METHODS, RECURSION, LONG_ARITHMETIC, IF_ELSE, RETURN]",evidence/
+TC-37,Interconnected static helper calls twice(5),inline,ALL,javacompiler-x86_64,300,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [CLASSES, METHODS, RETURN, PRINT]",evidence/
+TC-38,Recursive merge sort on 6 integers,inline,ALL,javacompiler-x86_64,"1,2,3,5,5,9",,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [CLASSES, METHODS, RECURSION, ARRAYS, IF_ELSE, FOR_LOOP]",evidence/
+TC-39,Iterative binary search for 8 in sorted array,inline,ALL,javacompiler-x86_64,3,,UNSUPPORTED,UNSUPPORTED,"Requires unimplemented capabilities: [ARRAYS, WHILE_LOOP, IF_ELSE, BREAK]",evidence/
+TC-40,"Differential random arithmetic batch (Random(42), 100 expressions)",RANDOM_ARITHMETIC(100),A,javacompiler-x86_64,100 outputs match Java reference,Compiled NASM (44049 chars); Java ref=100/100 verified,Pass,ASSEMBLY_GENERATED,,evidence/
+TC-40,"Differential random arithmetic batch (Random(42), 100 expressions)",RANDOM_ARITHMETIC(100),C,javacompiler-x86_64,100 outputs match Java reference,Compiled NASM (31352 chars); Java ref=100/100 verified,Pass,ASSEMBLY_GENERATED,,evidence/

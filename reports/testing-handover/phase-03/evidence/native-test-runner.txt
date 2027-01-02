@@ -1,0 +1,63 @@
+﻿Native comparisons require Linux x86-64 or WSL with nasm, ld and gcc.
+SKIP integer arithmetic (346 cases) (native toolchain unavailable; Java reference ran)
+PASS inferred integer promotion
+SKIP inferred arithmetic overflow (native toolchain unavailable; Java reference ran)
+SKIP locals, overflow, widening and blocks (native toolchain unavailable; Java reference ran)
+SKIP zero / (native toolchain unavailable; Java reference ran)
+SKIP zero % (native toolchain unavailable; Java reference ran)
+SKIP return exits early (native toolchain unavailable; Java reference ran)
+PASS local redeclaration rejected
+SKIP sum 1..N (native toolchain unavailable; Java reference ran)
+SKIP long factorial (native toolchain unavailable; Java reference ran)
+SKIP fibonacci (native toolchain unavailable; Java reference ran)
+SKIP nested loops (native toolchain unavailable; Java reference ran)
+SKIP prime check (native toolchain unavailable; Java reference ran)
+SKIP gcd (native toolchain unavailable; Java reference ran)
+SKIP if else chain (native toolchain unavailable; Java reference ran)
+SKIP short circuit and not (native toolchain unavailable; Java reference ran)
+SKIP nested break and continue (native toolchain unavailable; Java reference ran)
+SKIP signed mixed-width comparisons (native toolchain unavailable; Java reference ran)
+SKIP boolean locals and equality (native toolchain unavailable; Java reference ran)
+PASS break outside loop
+PASS continue outside loop
+PASS uninitialized after if
+SKIP recursive factorial (native toolchain unavailable; Java reference ran)
+SKIP recursive fibonacci and nested calls (native toolchain unavailable; Java reference ran)
+SKIP method gcd (native toolchain unavailable; Java reference ran)
+SKIP recursive power (native toolchain unavailable; Java reference ran)
+SKIP mutual recursion (native toolchain unavailable; Java reference ran)
+SKIP method calls three others (native toolchain unavailable; Java reference ran)
+SKIP int overflow in method (native toolchain unavailable; Java reference ran)
+SKIP argument and return widening (native toolchain unavailable; Java reference ran)
+SKIP six arguments with nested call (native toolchain unavailable; Java reference ran)
+PASS long to int rejected
+PASS more than six arguments rejected
+PASS toolchain installation guidance
+Skipped tests:
+  integer arithmetic (346 cases) (native toolchain unavailable; Java reference ran)
+  inferred arithmetic overflow (native toolchain unavailable; Java reference ran)
+  locals, overflow, widening and blocks (native toolchain unavailable; Java reference ran)
+  zero / (native toolchain unavailable; Java reference ran)
+  zero % (native toolchain unavailable; Java reference ran)
+  return exits early (native toolchain unavailable; Java reference ran)
+  sum 1..N (native toolchain unavailable; Java reference ran)
+  long factorial (native toolchain unavailable; Java reference ran)
+  fibonacci (native toolchain unavailable; Java reference ran)
+  nested loops (native toolchain unavailable; Java reference ran)
+  prime check (native toolchain unavailable; Java reference ran)
+  gcd (native toolchain unavailable; Java reference ran)
+  if else chain (native toolchain unavailable; Java reference ran)
+  short circuit and not (native toolchain unavailable; Java reference ran)
+  nested break and continue (native toolchain unavailable; Java reference ran)
+  signed mixed-width comparisons (native toolchain unavailable; Java reference ran)
+  boolean locals and equality (native toolchain unavailable; Java reference ran)
+  recursive factorial (native toolchain unavailable; Java reference ran)
+  recursive fibonacci and nested calls (native toolchain unavailable; Java reference ran)
+  method gcd (native toolchain unavailable; Java reference ran)
+  recursive power (native toolchain unavailable; Java reference ran)
+  mutual recursion (native toolchain unavailable; Java reference ran)
+  method calls three others (native toolchain unavailable; Java reference ran)
+  int overflow in method (native toolchain unavailable; Java reference ran)
+  argument and return widening (native toolchain unavailable; Java reference ran)
+  six arguments with nested call (native toolchain unavailable; Java reference ran)
+Passed: 8, failed: 0, skipped: 26
