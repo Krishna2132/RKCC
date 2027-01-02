@@ -179,7 +179,9 @@ public final class TacValidator {
         TacOpcode op = insn.opcode();
         SourceLocation loc = loc(insn);
 
-        if (op.isIntegralOnly()) {
+        boolean isBooleanBitwise = (op == TacOpcode.BIT_AND || op == TacOpcode.BIT_OR || op == TacOpcode.BIT_XOR)
+                && resultType == BooleanType.BOOLEAN;
+        if (op.isIntegralOnly() && !isBooleanBitwise) {
             if (!(resultType instanceof NumericType numRes) || !numRes.isIntegral()) {
                 record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
                         "Integral-only opcode " + op + " has non-integral resultType " + resultType, loc);
@@ -244,7 +246,7 @@ public final class TacValidator {
                         op + " requires numeric resultType, got " + resultType, loc);
             }
         } else if (op.isBinary()) {
-            if (!(resultType instanceof NumericType)) {
+            if (!isBooleanBitwise && !(resultType instanceof NumericType)) {
                 record(errors, sink, DiagnosticCode.IR_TYPE_MISMATCH,
                         "Binary arithmetic opcode " + op + " requires numeric resultType, got " + resultType, loc);
             }

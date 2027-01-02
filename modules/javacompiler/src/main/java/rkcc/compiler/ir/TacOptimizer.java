@@ -135,7 +135,10 @@ public final class TacOptimizer {
                     out.add(TacInstruction.unary(insn.index(), op, dst, arg, BooleanType.BOOLEAN, insn.metadata()));
                     continue;
                 }
-                NumericType numericResult = (NumericType) resultType;
+                if (!(resultType instanceof NumericType numericResult)) {
+                    out.add(insn);
+                    continue;
+                }
                 if (arg instanceof TacOperand.ConstantOperand c) {
                     TacOperand.ConstantOperand folded = evalUnary(op, c, numericResult);
                     if (folded != null) {
@@ -177,7 +180,10 @@ public final class TacOptimizer {
                     continue;
                 }
 
-                NumericType numericResult = (NumericType) resultType;
+                if (!(resultType instanceof NumericType numericResult)) {
+                    out.add(insn);
+                    continue;
+                }
                 if (left instanceof TacOperand.ConstantOperand lc && right instanceof TacOperand.ConstantOperand rc) {
                     TacOperand.ConstantOperand folded = evalBinary(op, lc, rc, numericResult);
                     if (folded != null) {

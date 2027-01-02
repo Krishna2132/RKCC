@@ -7,7 +7,7 @@ import rkcc.compiler.diagnostics.SourceLocation;
 public record ForStatementNode(
         Optional<Statement> initializer,
         Optional<Expression> condition,
-        Optional<AssignmentNode> update,
+        Optional<Statement> update,
         Statement body,
         SourceLocation sourceLocation) implements Statement {
 

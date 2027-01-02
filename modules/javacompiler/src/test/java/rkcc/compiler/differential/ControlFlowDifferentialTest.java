@@ -358,7 +358,7 @@ class ControlFlowDifferentialTest {
     void cleanlyRejectsStillUnsupportedJavaSyntax() {
         List<String> unsupported = List.of(
                 "int x = 1; int y = 2; int z = x < y;",
-                "int a = 1; a += 2;",
+                "switch (1) { default: break; }",
                 "do { int k = 1; } while (false);",
                 "switch (1) { default: break; }",
                 "int[] arr = {1};");

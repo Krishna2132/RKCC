@@ -2,6 +2,7 @@ package rkcc.compiler.integration;
 
 import java.util.List;
 import rkcc.compiler.ast.AssignmentNode;
+import rkcc.compiler.ast.CompoundAssignmentNode;
 import rkcc.compiler.ast.AstNode;
 import rkcc.compiler.ast.BinaryExpressionNode;
 import rkcc.compiler.ast.BooleanLiteralNode;
@@ -140,6 +141,27 @@ public final class AstSemanticAdapter implements SemanticAstAdapter {
                     update.variableName(),
                     update.operator().lexeme(),
                     update.prefix());
+        }
+        if (expression instanceof CompoundAssignmentNode compound) {
+            return SemanticNode.compoundAssignment(
+                    compound,
+                    compound.variableName(),
+                    switch (compound.operator()) {
+                        case PLUS_ASSIGN -> "+=";
+                        case MINUS_ASSIGN -> "-=";
+                        case STAR_ASSIGN -> "*=";
+                        case SLASH_ASSIGN -> "/=";
+                        case PERCENT_ASSIGN -> "%=";
+                        case BITWISE_AND_ASSIGN -> "&=";
+                        case BITWISE_OR_ASSIGN -> "|=";
+                        case BITWISE_XOR_ASSIGN -> "^=";
+                        case LEFT_SHIFT_ASSIGN -> "<<=";
+                        case RIGHT_SHIFT_ASSIGN -> ">>=";
+                        case UNSIGNED_RIGHT_SHIFT_ASSIGN -> ">>>=";
+                        default -> throw new IllegalArgumentException(
+                                "Unsupported compound assignment operator: " + compound.operator());
+                    },
+                    adaptExpression(compound.value()));
         }
         if (expression instanceof CastExpressionNode cast) {
             return SemanticNode.cast(cast, cast.targetType(), adaptExpression(cast.operand()));

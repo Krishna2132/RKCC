@@ -73,7 +73,7 @@ public final class AstToTacGenerator {
                 }
                 yield true;
             }
-            case ASSIGNMENT -> node.children().size() == 1 && supports(node.child(0));
+            case ASSIGNMENT, COMPOUND_ASSIGNMENT -> node.children().size() == 1 && supports(node.child(0));
             case INTEGER_LITERAL, CHARACTER_LITERAL, FLOATING_LITERAL, BOOLEAN_LITERAL,
                  IDENTIFIER, UPDATE_EXPRESSION -> true;
             case UNARY_EXPRESSION -> {
@@ -295,6 +295,7 @@ public final class AstToTacGenerator {
             case IDENTIFIER -> session.lookup(node.name());
             case UNARY_EXPRESSION -> lowerUnary(node, session);
             case UPDATE_EXPRESSION -> lowerUpdate(node, session);
+            case COMPOUND_ASSIGNMENT -> lowerCompoundAssign(node, session);
             case BINARY_EXPRESSION -> lowerBinary(node, session);
             case CAST_EXPRESSION -> lowerCast(node, session);
             default -> throw new IllegalArgumentException("Unsupported expression kind for TAC: " + node.kind());
@@ -303,6 +304,24 @@ public final class AstToTacGenerator {
 
     private TacOperand lowerBooleanLiteral(SemanticNode node) {
         return TacOperand.ConstantOperand.ofBoolean("true".equals(node.literal()));
+    }
+
+    private TacOperand lowerCompoundAssign(SemanticNode node, Session session) {
+        SourceLocation loc = locationOf(node);
+        TacOperand.VariableOperand target = session.lookup(node.name());
+        TypeDescriptor targetType = target.valueType();
+        TacOperand.TempOperand originalLeft = session.newTemp(targetType);
+        session.emit(TacInstruction.assign(
+                session.nextIndex(), originalLeft, target, targetType, TacMetadata.of(loc, "B0", false)));
+
+        TacOperand rhs = lowerExpression(node.child(0), session);
+        String binaryOp = node.operator().substring(0, node.operator().length() - 1);
+
+        TacOperand result = lowerBinaryOperands(binaryOp, originalLeft, rhs, loc, session);
+        TacOperand converted = convertIfNeeded(result, targetType, loc, session);
+        session.emit(TacInstruction.assign(
+                session.nextIndex(), target, converted, targetType, TacMetadata.of(loc, "B0", false)));
+        return target;
     }
 
     private TacOperand lowerUpdate(SemanticNode node, Session session) {
@@ -482,17 +501,37 @@ public final class AstToTacGenerator {
             return dst;
         }
 
-        NumericType leftType = (NumericType) rawLeft.type().orElseThrow();
-        NumericType rightType = (NumericType) rawRight.type().orElseThrow();
+        return lowerBinaryOperands(op, rawLeft, rawRight, loc, session);
+    }
+
+    private TacOperand lowerBinaryOperands(
+            String op, TacOperand rawLeft, TacOperand rawRight, SourceLocation loc, Session session) {
+        TypeDescriptor rawLeftType = rawLeft.type().orElseThrow();
+        TypeDescriptor rawRightType = rawRight.type().orElseThrow();
+        if (rawLeftType == BooleanType.BOOLEAN && rawRightType == BooleanType.BOOLEAN) {
+            TacOpcode boolOp = switch (op) {
+                case "&" -> TacOpcode.BIT_AND;
+                case "|" -> TacOpcode.BIT_OR;
+                case "^" -> TacOpcode.BIT_XOR;
+                default -> throw new IllegalStateException("Unsupported boolean binary op: " + op);
+            };
+            TacOperand.TempOperand dst = session.newTemp(BooleanType.BOOLEAN);
+            session.emit(TacInstruction.binary(
+                    session.nextIndex(), boolOp, dst, rawLeft, rawRight,
+                    BooleanType.BOOLEAN, TacMetadata.of(loc, "B0", false)));
+            return dst;
+        }
+        NumericType leftType = (NumericType) rawLeftType;
+        NumericType rightType = (NumericType) rawRightType;
 
         if ("<<".equals(op) || ">>".equals(op) || ">>>".equals(op)) {
             IntegerType shiftResult = IntegerPromotion.shift((IntegerType) leftType);
-            TacOperand promotedLeft = convertIfNeeded(rawLeft, shiftResult, locationOf(node.child(0)), session);
+            TacOperand promotedLeft = convertIfNeeded(rawLeft, shiftResult, loc, session);
             IntegerType rightIntType = (IntegerType) rightType;
             NumericType shiftDistType = rightIntType == IntegerType.LONG
                     ? IntegerType.LONG
                     : IntegerType.INT;
-            TacOperand promotedRight = convertIfNeeded(rawRight, shiftDistType, locationOf(node.child(1)), session);
+            TacOperand promotedRight = convertIfNeeded(rawRight, shiftDistType, loc, session);
 
             TacOpcode opcode = switch (op) {
                 case "<<" -> TacOpcode.SHL;
@@ -513,8 +552,8 @@ public final class AstToTacGenerator {
         }
 
         NumericType promotedType = NumericTypePromotion.binary(leftType, rightType);
-        TacOperand left = convertIfNeeded(rawLeft, promotedType, locationOf(node.child(0)), session);
-        TacOperand right = convertIfNeeded(rawRight, promotedType, locationOf(node.child(1)), session);
+        TacOperand left = convertIfNeeded(rawLeft, promotedType, loc, session);
+        TacOperand right = convertIfNeeded(rawRight, promotedType, loc, session);
 
         TacOpcode opcode = switch (op) {
             case "+" -> TacOpcode.ADD;
@@ -588,7 +627,7 @@ public final class AstToTacGenerator {
             case CHARACTER_LITERAL -> IntegerType.CHAR;
             case FLOATING_LITERAL -> floatParser.parse(node.literal()).type();
             case BOOLEAN_LITERAL -> BooleanType.BOOLEAN;
-            case IDENTIFIER, UPDATE_EXPRESSION -> session.lookup(node.name()).valueType();
+            case IDENTIFIER, UPDATE_EXPRESSION, COMPOUND_ASSIGNMENT -> session.lookup(node.name()).valueType();
             case UNARY_EXPRESSION -> "!".equals(node.operator())
                     ? BooleanType.BOOLEAN
                     : NumericTypePromotion.unary((NumericType) resolveType(node.child(0), session));

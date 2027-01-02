@@ -24,7 +24,7 @@ public record SemanticNode(
 
     public enum Kind {
         PROGRAM, BLOCK, IF_STATEMENT, WHILE_STATEMENT, FOR_STATEMENT, BREAK_STATEMENT, CONTINUE_STATEMENT, EMPTY,
-        VARIABLE_DECLARATION, ASSIGNMENT, EXPRESSION_STATEMENT, UPDATE_EXPRESSION,
+        VARIABLE_DECLARATION, ASSIGNMENT, COMPOUND_ASSIGNMENT, EXPRESSION_STATEMENT, UPDATE_EXPRESSION,
         IDENTIFIER, INTEGER_LITERAL, FLOATING_LITERAL, CHARACTER_LITERAL, BOOLEAN_LITERAL, BINARY_EXPRESSION,
         UNARY_EXPRESSION, CAST_EXPRESSION
     }
@@ -118,6 +118,12 @@ public record SemanticNode(
 
     public static SemanticNode assignment(AstNode source, String name, SemanticNode value) {
         return new SemanticNode(source, Kind.ASSIGNMENT, name, null, "=", null,
+                false, List.of(value));
+    }
+
+    public static SemanticNode compoundAssignment(
+            AstNode source, String name, String operator, SemanticNode value) {
+        return new SemanticNode(source, Kind.COMPOUND_ASSIGNMENT, name, null, operator, null,
                 false, List.of(value));
     }
 

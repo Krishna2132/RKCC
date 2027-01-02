@@ -41,6 +41,12 @@ public final class AstFormatter {
             appendLine(output, depth + 1, "Target: " + assignment.variableName());
             appendLine(output, depth + 1, "Value:");
             appendNode(assignment.value(), depth + 2, output);
+        } else if (node instanceof CompoundAssignmentNode compound) {
+            appendLine(output, depth, "CompoundAssignment");
+            appendLine(output, depth + 1, "Target: " + compound.variableName());
+            appendLine(output, depth + 1, "Operator: " + compound.operator().name());
+            appendLine(output, depth + 1, "Value:");
+            appendNode(compound.value(), depth + 2, output);
         } else if (node instanceof BreakStatementNode) {
             appendLine(output, depth, "BreakStatement");
         } else if (node instanceof ContinueStatementNode) {

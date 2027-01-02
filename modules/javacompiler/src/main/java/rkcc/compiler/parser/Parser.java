@@ -3,6 +3,7 @@ package rkcc.compiler.parser;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import rkcc.compiler.ast.CompoundAssignmentNode;
 import rkcc.compiler.ast.AssignmentNode;
 import rkcc.compiler.ast.AstNode;
 import rkcc.compiler.ast.BinaryExpressionNode;
@@ -155,6 +156,12 @@ public final class Parser {
             if (tokens.check(TokenType.IDENTIFIER) && tokens.peek(1).is(TokenType.ASSIGN)) {
                 return parseAssignment();
             }
+            if (tokens.check(TokenType.IDENTIFIER) && isCompoundAssignmentOperator(tokens.peek(1).type())) {
+                Token identifier = tokens.peek();
+                Expression expression = parseExpression();
+                expect(TokenType.SEMICOLON, "Expected ';' after compound assignment");
+                return new ExpressionStatementNode(expression, identifier.location());
+            }
             if (tokens.check(TokenType.INCREMENT) || tokens.check(TokenType.DECREMENT)) {
                 Token update = tokens.peek();
                 Expression expression = parseExpression();
@@ -232,7 +239,7 @@ public final class Parser {
                     : Optional.of(parseExpression());
             expect(TokenType.SEMICOLON, "Expected ';' after for condition");
 
-            Optional<AssignmentNode> update = Optional.empty();
+            Optional<Statement> update = Optional.empty();
             if (!tokens.check(TokenType.RIGHT_PAREN)) {
                 if ((tokens.check(TokenType.INCREMENT) || tokens.check(TokenType.DECREMENT))) {
                     Token operator = tokens.advance();
@@ -266,6 +273,11 @@ public final class Parser {
                                             operator.location()),
                                     identifier.location()),
                             identifier.location()));
+                } else if (tokens.check(TokenType.IDENTIFIER)
+                        && isCompoundAssignmentOperator(tokens.peek(1).type())) {
+                    Token identifier = tokens.peek();
+                    Expression expression = parseExpression();
+                    update = Optional.of(new ExpressionStatementNode(expression, identifier.location()));
                 } else if (!tokens.check(TokenType.IDENTIFIER) || !tokens.peek(1).is(TokenType.ASSIGN)) {
                     throw syntaxError(
                             DiagnosticCode.SYN_UNEXPECTED_TOKEN,
@@ -335,7 +347,21 @@ public final class Parser {
         }
 
         private Expression parseExpression() {
+            return parseAssignmentExpression();
+        }
+
+        private Expression parseAssignmentExpression() {
+            if (tokens.check(TokenType.IDENTIFIER) && isCompoundAssignmentOperator(tokens.peek(1).type())) {
+                Token name = tokens.advance();
+                Token operator = tokens.advance();
+                Expression value = parseAssignmentExpression();
+                return new CompoundAssignmentNode(name.lexeme(), operator.type(), value, name.location());
+            }
             return parseLogicalOr();
+        }
+
+        private static boolean isCompoundAssignmentOperator(TokenType type) {
+            return type.category() == TokenType.Category.ASSIGNMENT_OPERATOR && type != TokenType.ASSIGN;
         }
 
         private Expression parseLogicalOr() {

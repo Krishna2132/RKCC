@@ -251,6 +251,7 @@ public class InstructionGenerator {
             case BINARY_EXPRESSION -> emitBinary(node);
             case CAST_EXPRESSION -> emitCast(node);
             case UPDATE_EXPRESSION -> emitUpdate(node);
+            case COMPOUND_ASSIGNMENT -> emitCompoundAssign(node);
             default -> throw new AssemblyException(
                     DiagnosticCode.GEN_UNSUPPORTED_OPERATION,
                     "Unsupported expression kind: " + node.kind(),
@@ -332,6 +333,15 @@ public class InstructionGenerator {
         String xmm = xmmRegisters.allocate();
         floating.loadVariable(xmm, fpType, memOp);
         return new ExprResult(xmm, fpType);
+    }
+
+    private ExprResult emitCompoundAssign(SemanticNode node) {
+        TypeDescriptor targetType = memory.lookupDescriptor(node.name());
+        ExprResult left = emitLoad(node.name());
+        String binaryOp = node.operator().substring(0, node.operator().length() - 1);
+        ExprResult result = emitBinaryOperands(binaryOp, left, node.child(0), node);
+        store(node.name(), targetType, result);
+        return emitLoad(node.name());
     }
 
     private ExprResult emitUpdate(SemanticNode node) {
@@ -441,6 +451,10 @@ public class InstructionGenerator {
         }
 
         ExprResult left = generateExpression(leftNode);
+        return emitBinaryOperands(op, left, rightNode, node);
+    }
+
+    private ExprResult emitBinaryOperands(String op, ExprResult left, SemanticNode rightNode, SemanticNode node) {
         ExprResult right;
 
         if (left.type().isIntegral() && registers.availableCount() <= 2) {

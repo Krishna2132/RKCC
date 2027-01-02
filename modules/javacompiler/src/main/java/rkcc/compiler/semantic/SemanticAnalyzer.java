@@ -318,6 +318,7 @@ public final class SemanticAnalyzer {
             case BINARY_EXPRESSION -> binary(node, state);
             case UNARY_EXPRESSION -> unary(node, state);
             case UPDATE_EXPRESSION -> update(node, state);
+            case COMPOUND_ASSIGNMENT -> compoundAssign(node, state);
             case CAST_EXPRESSION -> cast(node, state);
             default -> {
                 report(state, DiagnosticCode.TYP_TYPE_MISMATCH,
@@ -382,6 +383,53 @@ public final class SemanticAnalyzer {
 
     private Eval booleanLiteral(SemanticNode node) {
         return Eval.bool(Boolean.parseBoolean(node.literal()));
+    }
+
+    private Eval compoundAssign(SemanticNode node, State state) {
+        Symbol symbol = state.symbols.resolve(node.name()).orElse(null);
+        if (symbol == null) {
+            report(state, DiagnosticCode.SEM_UNDEFINED_VARIABLE,
+                    "Cannot assign to undeclared variable '" + node.name() + "'", node);
+            if (!node.children().isEmpty()) {
+                evaluate(node.child(0), state);
+            }
+            return Eval.unknown();
+        }
+        if (!state.assigned.contains(symbol)) {
+            report(state, DiagnosticCode.SEM_UNINITIALIZED_VARIABLE,
+                    "Variable '" + node.name() + "' might not have been initialized", node);
+        }
+        if (symbol.isFinal()) {
+            report(state, DiagnosticCode.SEM_FINAL_REASSIGNMENT,
+                    "Cannot assign a value to final variable '" + symbol.name() + "'", node);
+        }
+        Eval rhs = evaluate(node.child(0), state);
+        if (rhs.type() != null) {
+            String op = node.operator();
+            TypeDescriptor lhsType = symbol.type();
+            TypeDescriptor rhsType = rhs.type();
+            boolean valid = switch (op) {
+                case "+=", "-=", "*=", "/=", "%=" -> lhsType instanceof NumericType && rhsType instanceof NumericType;
+                case "&=", "|=", "^=" -> (lhsType == BooleanType.BOOLEAN && rhsType == BooleanType.BOOLEAN)
+                        || (lhsType instanceof IntegerType && rhsType instanceof IntegerType);
+                case "<<=", ">>=", ">>>=" -> lhsType instanceof IntegerType && rhsType instanceof IntegerType;
+                default -> false;
+            };
+            if (!valid) {
+                report(state, DiagnosticCode.TYP_TYPE_MISMATCH,
+                        "Operator '" + op + "' cannot be applied to '"
+                                + lhsType.typeName() + "', '" + rhsType.typeName() + "'",
+                        node);
+            }
+        }
+        state.assigned.add(symbol);
+        state.finalFloatingSymbols.remove(symbol);
+        state.finalBooleanSymbols.remove(symbol);
+        return symbol.type() == BooleanType.BOOLEAN
+                ? Eval.bool(null)
+                : symbol.type() instanceof FloatingPointType fp
+                        ? Eval.floating(fp, null)
+                        : Eval.integral((IntegerType) symbol.type(), null);
     }
 
     private Eval update(SemanticNode node, State state) {

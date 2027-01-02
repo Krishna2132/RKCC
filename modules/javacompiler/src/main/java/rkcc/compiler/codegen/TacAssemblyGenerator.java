@@ -195,7 +195,9 @@ public final class TacAssemblyGenerator {
             return;
         }
 
-        NumericType numericResult = (NumericType) resultType;
+        NumericType numericResult = resultType == BooleanType.BOOLEAN
+                ? IntegerType.INT
+                : (NumericType) resultType;
         if (op.isUnary()) {
             TacOperand src = insn.operands().get(0);
             if (numericResult instanceof FloatingPointType fp) {

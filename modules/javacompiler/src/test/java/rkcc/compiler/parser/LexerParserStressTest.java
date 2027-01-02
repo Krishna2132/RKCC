@@ -138,7 +138,7 @@ class LexerParserStressTest {
         assertEquals(66, typed.constantOf(((VariableDeclarationNode) stmts.get(10)).initializer().orElseThrow()).orElseThrow().intValue());
         assertEquals(67, typed.constantOf(((VariableDeclarationNode) stmts.get(11)).initializer().orElseThrow()).orElseThrow().intValue());
 
-        CompilationResult unsupportedOp = pipeline.compile("int a = 1; int b = a += 2;");
+        CompilationResult unsupportedOp = pipeline.compile("int a = 1; int b = a ? 1 : 2;");
         assertFalse(unsupportedOp.success());
         assertEquals(DiagnosticCode.SYN_EXPECTED_TOKEN_MISSING, unsupportedOp.diagnostics().get(0).code());
     }
